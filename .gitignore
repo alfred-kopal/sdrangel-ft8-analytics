@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Databases
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3-shm
+*.sqlite3-wal
+
+# Reception data
+logs/
+data/
+*.log
+*.wav
+*.iq
+*.sigmf-data
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+config.local.toml
+*.key
+*.pem
+
+# Backups and temporary files
+*.bak
+*.bak.*
+*.tmp
+*~
