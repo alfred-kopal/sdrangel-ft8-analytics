@@ -22,7 +22,7 @@ Early development. The SQLite importer is functional; analytics and visualizatio
 | Component | Version |
 | --- | --- |
 | Operating system | openSUSE Tumbleweed 20261117 |
-| SDRangel | 8.0.0-1.1 |
+| SDRangel | 8.2.0 |
 | FT8 decoder | Integrated `libft8.so`; no independent version identified |
 | Python | 3.13.18 |
 | SQLite | 3.54.1 |
@@ -63,3 +63,30 @@ Reception logs may include callsigns and timestamps. Logs and SQLite databases a
 ## License
 
 Licensed under the MIT License. See [LICENSE](LICENSE) for the full license text.
+
+## Automatic import with systemd
+
+The optional `ft8_auto.py` controller queries the local SDRangel REST API at `http://127.0.0.1:8091/sdrangel`.
+
+It starts the SQLite importer only when a receiving device is running and an FT8 demodulator has `logMessages` enabled. Otherwise, no import takes place.
+
+The supplied systemd user units provide recurring execution:
+
+- `systemd/ft8-import.service`: one-shot execution of `ft8_auto.py`.
+- `systemd/ft8-import.timer`: starts the service 15 seconds after its previous run finishes; scheduling accuracy is configured to one second.
+
+### Installation
+
+Copy both unit files into `~/.config/systemd/user/`, then reload the systemd user manager and enable and start `ft8-import.timer`.
+
+The supplied service assumes the project is located at `~/Projekte/ft8-analyse` and that Python is available at `/usr/bin/python3`. Adjust these paths when installing elsewhere. The service requires an active systemd user manager.
+
+### Incremental import
+
+The importer derives its progress from SQLite and seeks to the next unread byte position in the log. It retains the last line of the newest log file for a subsequent run. It checks the last archived line for changes and logs unexpected truncation or boundary changes without overwriting archived records. Older archived lines are not reverified during every incremental import.
+
+### Tested automatic operation
+
+The automatic importer was tested with SDRangel 8.2.0 on openSUSE Tumbleweed 20261117. Successful recurring runs were confirmed through the systemd user journal.
+
+Automatic publication of analytics is not implemented yet.

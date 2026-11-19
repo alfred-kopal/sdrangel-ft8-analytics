@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic SDRangel FT8 import
+
+[Timer]
+OnStartupSec=15s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+Unit=ft8-import.service
+
+[Install]
+WantedBy=timers.target

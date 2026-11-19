@@ -1,7 +1,6 @@
 # Source Code Reference
 
-This document is generated from `ft8_import.py`.
-The Python source is the authoritative version. Technical comments appear immediately before the relevant code.
+Generated from `ft8_import.py`. The Python source is authoritative.
 
 ```python
 #!/usr/bin/env python3
@@ -115,17 +114,51 @@ def main():
 
         for path in files:
             source = str(path.resolve())
+            progress = con.execute(
+                """SELECT COUNT(*), COALESCE(MAX(source_line), 0),
+                          COALESCE(SUM(LENGTH(raw_data)), 0)
+                   FROM ft8_raw WHERE source_file=?""",
+                (source,)
+            ).fetchone()
+            count, last_line, offset = progress
+
+            # Do not advance past missing archived lines.
+            if count != last_line:
+                logging.warning("Import gap: file=%s count=%d last=%d",
+                                source, count, last_line)
+                continue
+
+            # Verify that the previous import still ends at the same bytes.
+            previous = con.execute(
+                """SELECT raw_data FROM ft8_raw
+                   WHERE source_file=? AND source_line=?""",
+                (source, last_line)
+            ).fetchone()
+
             with path.open("rb") as handle:
-                # Read the file snapshot into memory. This may require optimization for very large logs.
+                handle.seek(0, 2)
+                size = handle.tell()
+                if size < offset:
+                    logging.warning("Log truncated: file=%s size=%d offset=%d",
+                                    source, size, offset)
+                    continue
+
+                if previous:
+                    data = previous[0]
+                    handle.seek(offset - len(data))
+                    if handle.read(len(data)) != data:
+                        logging.warning("Log boundary changed: file=%s", source)
+                        continue
+
+                # Read only bytes not yet archived.
+                handle.seek(offset)
                 snapshot = handle.readlines()
 
-                # Aktive Logdatei: letzte Zeile zurückhalten.
-                # Abgeschlossene Dateien vollständig importieren.
-                # Defer the final line of the newest log file because SDRangel may still be writing it.
+                # Defer the final line of the active log file.
                 if path == files[-1]:
                     snapshot = snapshot[:-1]
 
-                for line_number, raw in enumerate(snapshot, 1):
+                for line_number, raw in enumerate(snapshot, last_line + 1):
                     # Calculate SHA-256 over the original bytes, including line endings.
                     digest = hashlib.sha256(raw).hexdigest()
 

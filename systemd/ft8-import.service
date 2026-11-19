@@ -1,0 +1,9 @@
+[Unit]
+Description=SDRangel FT8 automatic SQLite importer
+Documentation=https://github.com/alfred-kopal/sdrangel-ft8-analytics
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projekte/ft8-analyse
+ExecStart=/usr/bin/python3 %h/Projekte/ft8-analyse/ft8_auto.py
+TimeoutStartSec=60
