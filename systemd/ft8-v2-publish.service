@@ -1,0 +1,19 @@
+[Unit]
+Description=FT8 V2 MQTT Publication Scheduler
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Projekte/ft8-analyse
+ExecStart=/usr/bin/python3 -u %h/Projekte/ft8-analyse/ft8_v2_scheduler.py --run
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=30s
+Nice=5
+StandardOutput=journal
+StandardError=journal
+UMask=0077
+
+[Install]
+WantedBy=default.target

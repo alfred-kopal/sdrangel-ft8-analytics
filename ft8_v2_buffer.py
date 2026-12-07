@@ -121,10 +121,14 @@ def publish_dataset(transport, base, dataset, reader=read_manifest):
         retain=True
     )
 
-    # All chunks and slot metadata are now consistent.
+    # Mark the slot as complete without deleting its marker.
     transport.publish(
         f"{base}/{inactive}/pending/manifest",
-        b"",
+        encode({
+            "slot": inactive,
+            "snapshot": manifest["snapshot"],
+            "chunks": 0,
+        }),
         retain=True
     )
 
@@ -305,7 +309,11 @@ def selftest_orphan_cleanup():
 
     assert manifest["slot"] == "b"
     assert transport.reconstruct(base) == {"values": [1]}
-    assert transport.read(f"{base}/b/pending") is None
+    pending = transport.read(f"{base}/b/pending")
+    assert pending is not None
+    assert pending["chunks"] == 0
+    assert pending["slot"] == "b"
+    assert pending["snapshot"] == manifest["snapshot"]
 
     retained = [
         topic for topic in transport.messages
@@ -316,7 +324,7 @@ def selftest_orphan_cleanup():
     assert len(retained) == 1
 
     print("Orphaned chunk cleanup: OK")
-    print("Pending manifest cleanup: OK")
+    print("Persistent completed marker: OK")
     print("All interruption recovery tests passed.")
 
 

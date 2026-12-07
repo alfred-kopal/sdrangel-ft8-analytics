@@ -16,7 +16,7 @@ from ft8_v2_lock import (
     PublisherBusy,
 )
 
-CONTROLLER_VERSION = "0.2.0"
+CONTROLLER_VERSION = "0.3.0"
 CFG = CONFIG["mqtt_v2"]
 
 KINDS = ("summary", "distribution", "map")
@@ -72,11 +72,33 @@ def run(kinds, publish=False):
 
         if publish:
             with MQTTTransport() as transport:
+                bases = [
+                    f"{TOPIC_BASE}/{kind}/{period}"
+                    for period, kind, _ in jobs
+                ]
+
+                preload_started = time.monotonic()
+
+                cached = transport.preload_manifests(bases)
+
+                preload_elapsed = (
+                    time.monotonic() - preload_started
+                )
+
+                print(
+                    f"Cached manifests: {cached} "
+                    f"({preload_elapsed * 1000:.1f} ms)",
+                    flush=True,
+                )
+
                 for period, kind, dataset in jobs:
                     base = f"{TOPIC_BASE}/{kind}/{period}"
 
                     manifest = publish_dataset(
-                        transport, base, dataset
+                        transport,
+                        base,
+                        dataset,
+                        reader=transport.read_manifest,
                     )
 
                     print(
@@ -85,6 +107,16 @@ def run(kinds, publish=False):
                         f"chunks={manifest['chunks']} OK",
                         flush=True,
                     )
+
+                print(
+                    f"Manifest cache hits: "
+                    f"{transport.manifest_cache_hits}"
+                )
+
+                print(
+                    f"Manifest cache misses: "
+                    f"{transport.manifest_cache_misses}"
+                )
 
             print("MQTT publication completed.")
 
