@@ -11,9 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # Project, input and database paths are currently configured directly in the source.
-BASE = Path.home() / "Projekte/ft8-analyse"
-LOGDIR = Path.home() / ".local/share/f4exb/SDRangel/ft8/logs"
-DB = BASE / "ft8.sqlite"
+from ft8_config import ROOT as BASE, LOGDIR, DB
 
 # The regular expression extracts the fixed fields of SDRangel FT8/FT4 log messages.
 PATTERN = re.compile(

@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
-API = "http://127.0.0.1:8091/sdrangel"
+from ft8_config import API
 IMPORTER = Path(__file__).with_name("ft8_import.py")
 
 
@@ -37,6 +37,32 @@ def main():
                 if settings.get("logMessages") == 1:
                     print("FT8-Protokollierung aktiv. Import wird gestartet.")
                     subprocess.run([sys.executable, str(IMPORTER)], check=True)
+
+                    # Incrementally aggregate new FT8 receptions before publishing.
+                    aggregator = Path(__file__).with_name("ft8_aggregate.py")
+                    subprocess.run([sys.executable, str(aggregator)], check=True)
+
+                    # Update the incremental DXCC/callsign statistics.
+                    country_aggregator = Path(__file__).with_name(
+                        "ft8_country_aggregate.py"
+                    )
+                    subprocess.run(
+                        [sys.executable, str(country_aggregator)],
+                        check=True,
+                    )
+
+                    # Update daily DXCC/callsign statistics incrementally.
+                    period_aggregator = Path(__file__).with_name(
+                        "ft8_country_periods.py"
+                    )
+                    subprocess.run(
+                        [sys.executable, str(period_aggregator)],
+                        check=True,
+                    )
+
+                    # Publish updated reception statistics to Home Assistant.
+                    publisher = Path(__file__).with_name("ft8_publish.py")
+                    subprocess.run([sys.executable, str(publisher)], check=True)
                     return
 
         print("Keine aktive FT8-Protokollierung. Kein Import.")

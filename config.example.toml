@@ -1,0 +1,15 @@
+# SDRangel FT8 Analytics - default configuration
+
+[sdrangel]
+api = "http://127.0.0.1:8091/sdrangel"
+logdir = "~/.local/share/f4exb/SDRangel/ft8/logs"
+
+[mqtt]
+broker = "localhost"
+port = 1883
+topic_base = "sdrangel/ft8"
+
+[homeassistant]
+device_id = "sdrangel_ft8"
+device_name = "SDRangel FT8"
+entity_prefix = "sdrangel_ft8"
