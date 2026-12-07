@@ -1,0 +1,9 @@
+[Unit]
+Description=FT8 V2 Incremental Payload Decoder
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projekte/ft8-analyse
+ExecStart=/usr/bin/python3 %h/Projekte/ft8-analyse/ft8_v2_process.py
+Nice=5
+TimeoutStartSec=300

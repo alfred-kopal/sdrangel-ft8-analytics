@@ -1,0 +1,11 @@
+[Unit]
+Description=Run FT8 V2 Payload Decoder periodically
+
+[Timer]
+OnStartupSec=15s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+Unit=ft8-v2-process.service
+
+[Install]
+WantedBy=timers.target
