@@ -47,3 +47,6 @@ config.local.toml
 
 # Local SDRangel build reference
 /patches/sdrangel-8.2.0/build-reference/
+
+# V2 external browser libraries
+/web/v2/lib/
