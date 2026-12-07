@@ -45,3 +45,21 @@ verify_sha256 = true
 # Optional external backup destination
 external_backup_enabled = false
 external_backup_directory = ""
+
+[mqtt_v2]
+enabled = false
+topic_base = "sdrangel/ft8/v2"
+client_id = "sdrangel-ft8-v2-hal9000"
+summary_interval_seconds = 15
+distribution_interval_seconds = 60
+map_interval_seconds = 60
+max_payload_bytes = 4096
+qos = 1
+retain = true
+keepalive_seconds = 30
+connect_timeout_seconds = 10
+publish_timeout_seconds = 10
+homeassistant_discovery = false
+homeassistant_discovery_prefix = "homeassistant"
+homeassistant_device_id = "sdrangel_ft8_v2_hal9000"
+homeassistant_device_name = "SDRangel FT8 V2 HAL9000"
