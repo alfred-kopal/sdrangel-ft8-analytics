@@ -44,3 +44,6 @@ config.local.toml
 /.ft8_v2_*.lock
 /config.local.toml
 /config.local.toml.bak.*
+
+# Local SDRangel build reference
+/patches/sdrangel-8.2.0/build-reference/

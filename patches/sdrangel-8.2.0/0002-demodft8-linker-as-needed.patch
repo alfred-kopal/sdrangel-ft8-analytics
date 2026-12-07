@@ -1,0 +1,20 @@
+--- a/plugins/channelrx/demodft8/CMakeLists.txt
++++ b/plugins/channelrx/demodft8/CMakeLists.txt
+@@ -65,10 +65,17 @@
+ 
+ if(NOT BUILD_SHARED_LIBS)
+     set_property(GLOBAL APPEND PROPERTY STATIC_PLUGINS_PROPERTY ${TARGET_NAME})
+ endif()
+ 
++# Avoid unnecessary direct shared-library dependencies on Linux.
++if(CMAKE_SYSTEM_NAME STREQUAL "Linux"
++   AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
++   AND BUILD_SHARED_LIBS)
++    target_link_options(${TARGET_NAME} PRIVATE "-Wl,--as-needed")
++endif()
++
+ target_link_libraries(${TARGET_NAME} PRIVATE
+     Qt::Core
+     ${TARGET_LIB}
+ 	sdrbase
+ 	${TARGET_LIB_GUI}

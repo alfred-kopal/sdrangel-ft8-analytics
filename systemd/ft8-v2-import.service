@@ -1,0 +1,9 @@
+[Unit]
+Description=FT8/FT4 V2 Raw Telegram Importer
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projekte/ft8-analyse
+ExecStart=/usr/bin/python3 %h/Projekte/ft8-analyse/ft8_v2_import.py
+TimeoutStartSec=300
+Nice=5

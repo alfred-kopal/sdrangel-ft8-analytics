@@ -1,0 +1,183 @@
+--- a/plugins/channelrx/demodft8/ft8demodworker.h
++++ b/plugins/channelrx/demodft8/ft8demodworker.h
+@@ -82,18 +82,38 @@
+         virtual QString get_name();
+         const std::map<std::string, bool>& getMsgMap() { return cycle_already; }
+         MsgReportFT8Messages *getReportMessage() { return m_msgReportFT8Messages; }
+         void setValidCallsigns(const QSet<QString> *validCallsigns) { m_validCallsigns = validCallsigns; }
+ 
++        // Structured FT8/FT4 logging for protocol-level analytics.
++        void setStructuredLogging(bool enabled, const QString& mode,
++                                  qint64 baseFrequency, const QString& logPath)
++        {
++            m_structuredLogging = enabled;
++            m_logMode = mode;
++            m_logBaseFrequency = baseFrequency;
++            m_logPath = logPath;
++        }
++
+     private:
+         QMutex cycle_mu;
+         std::map<std::string, bool> cycle_already;
+         FT8::Packing& m_packing;
+         MsgReportFT8Messages *m_msgReportFT8Messages;
+         const QDateTime& m_periodTS;
+         QString m_name;
+         const QSet<QString> *m_validCallsigns;
++
++        // Raw telegram logging for external protocol analysis.
++        bool m_structuredLogging = false;
++        QString m_logMode;
++        qint64 m_logBaseFrequency = 0;
++        QString m_logPath;
++
++        void logRawTelegram(const int *bits, float hz0, float off,
++                            const char *comment, float snr, int pass,
++                            int correctBits, const char *disposition);
+     };
+ 
+     void processFT8(int16_t *buffer, int frameSampleCount, FT8Callback& ft8Callback, const int *hints);
+     void processFT4(int16_t *buffer, int frameSampleCount, FT8Callback& ft8Callback, const int *hints);
+ 
+--- a/plugins/channelrx/demodft8/ft8demodworker.cpp
++++ b/plugins/channelrx/demodft8/ft8demodworker.cpp
+@@ -1,5 +1,10 @@
++#include <QCoreApplication>
++#include <QFile>
++#include <QJsonObject>
++#include <QJsonDocument>
++
+ ///////////////////////////////////////////////////////////////////////////////////
+ // Copyright (C) 2012 maintech GmbH, Otto-Hahn-Str. 15, 97204 Hoechberg, Germany //
+ // written by Christian Daniel                                                   //
+ // Copyright (C) 2015-2019, 2023 Edouard Griffiths, F4EXB <f4exb06@gmail.com>    //
+ //                                                                               //
+@@ -51,10 +56,62 @@
+ {
+     m_msgReportFT8Messages = MsgReportFT8Messages::create();
+     m_msgReportFT8Messages->setBaseFrequency(baseFrequency);
+ }
+ 
++
++// Preserve decoder output for external protocol analysis.
++void FT8DemodWorker::FT8Callback::logRawTelegram(
++    const int *bits, float hz0, float off,
++    const char *comment, float snr, int pass,
++    int correctBits, const char *disposition)
++{
++    if (!m_structuredLogging) {
++        return;
++    }
++
++    const int bitCount = (m_logMode == "FT4") ? 91 : 174;
++    QByteArray rawBits;
++    rawBits.reserve(bitCount);
++
++    for (int i = 0; i < bitCount; ++i) {
++        rawBits.append(bits[i] ? '1' : '0');
++    }
++
++    QJsonObject record;
++
++    record["schema_version"] = 2;
++    record["timestamp"] = m_periodTS.toUTC().toString(Qt::ISODateWithMs);
++    record["mode"] = m_logMode;
++    record["channel"] = m_name;
++    record["base_frequency_hz"] = static_cast<double>(m_logBaseFrequency);
++    record["raw_bits"] = QString::fromLatin1(rawBits);
++    record["bit_count"] = bitCount;
++    record["snr_db"] = static_cast<double>(snr);
++    record["frequency_offset_hz"] = static_cast<double>(hz0);
++    record["time_offset_raw_s"] = static_cast<double>(off);
++    record["pass"] = pass;
++    record["correct_bits"] = correctBits;
++    record["decoder_info"] = QString::fromUtf8(comment ? comment : "");
++    record["disposition"] = QString::fromLatin1(disposition);
++    record["payload_demasked"] = (m_logMode == "FT4");
++
++    QByteArray line = QJsonDocument(record).toJson(QJsonDocument::Compact);
++    line.append('\n');
++
++    QFile file(m_logPath);
++
++    if (!file.open(QIODevice::WriteOnly | QIODevice::Append)) {
++        qWarning() << "FT8 raw logging: cannot open" << m_logPath;
++        return;
++    }
++
++    if (file.write(line) != line.size() || !file.flush()) {
++        qWarning() << "FT8 raw logging: write failed" << m_logPath;
++    }
++}
++
+ int FT8DemodWorker::FT8Callback::hcb(
+     int *a91,
+     float hz0,
+     float off,
+     const char *comment,
+@@ -72,23 +129,30 @@
+     cycle_mu.lock();
+ 
+     if (cycle_already.count(msg) > 0)
+     {
+         // already decoded this message on this cycle
++        logRawTelegram(a91, hz0, off, comment, snr, pass,
++                       correct_bits, "duplicate");
+         cycle_mu.unlock();
+         return 1; // 1 => already seen, don't subtract.
+     }
+ 
+     cycle_already[msg] = true;
+     QString call2Str(call2.c_str());
+     QString info(comment);
+ 
+     if (m_validCallsigns && info.startsWith("OSD") && !m_validCallsigns->contains(call2Str))
+     {
++        logRawTelegram(a91, hz0, off, comment, snr, pass,
++                       correct_bits, "osd_rejected");
+         cycle_mu.unlock();
+         return 2; // leave without reporting. Set as new decode.
+     }
++
++    logRawTelegram(a91, hz0, off, comment, snr, pass,
++                   correct_bits, "accepted");
+ 
+     QList<FT8Message>& ft8Messages = m_msgReportFT8Messages->getFT8Messages();
+     FT8Message baseMessage{
+         m_periodTS,
+         QString(type.c_str()),
+@@ -280,10 +344,34 @@
+         channelReference = tr("d%1c%2").arg(m_channel->getDeviceSetIndex()).arg(m_channel->getIndexInDeviceSet());
+     }
+ 
+     int hints[2] = { 2, 0 }; // CQ
+     FT8Callback ft8Callback(periodTS, m_baseFrequency, m_packing, channelReference);
++
++    if (m_logMessages)
++    {
++        const QString rawLogDir =
++            QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
++            + "/ft8/logs_v2";
++
++        if (QDir().mkpath(rawLogDir))
++        {
++            const QString rawLogPath =
++                rawLogDir + QString("/%1_%2_%3_%4.jsonl")
++                    .arg(periodTS.toUTC().toString("yyyyMMdd"))
++                    .arg(channelReference)
++                    .arg(decoderMode)
++                    .arg(QCoreApplication::applicationPid());
++
++            ft8Callback.setStructuredLogging(
++                true, decoderMode, m_baseFrequency, rawLogPath);
++        }
++        else
++        {
++            qWarning() << "FT8 raw logging: cannot create" << rawLogDir;
++        }
++    }
+     ft8Callback.setValidCallsigns((m_useOSD && m_verifyOSD) ? &m_validCallsigns : nullptr);
+ 
+     if (m_decoderMode == FT8DemodSettings::DecoderModeFT8) {
+         processFT8(buffer, frameSampleCount, ft8Callback, hints);
+     } else if (m_decoderMode == FT8DemodSettings::DecoderModeFT4) {

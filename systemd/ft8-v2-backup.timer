@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily FT8/FT4 V2 Database Backup
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+AccuracySec=1min
+Unit=ft8-v2-backup.service
+
+[Install]
+WantedBy=timers.target

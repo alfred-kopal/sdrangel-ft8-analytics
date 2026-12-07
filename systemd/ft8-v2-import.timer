@@ -1,0 +1,11 @@
+[Unit]
+Description=FT8/FT4 V2 Incremental Import Timer
+
+[Timer]
+OnStartupSec=15s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+Unit=ft8-v2-import.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=FT8/FT4 V2 SQLite Online Backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projekte/ft8-analyse
+ExecStart=/usr/bin/python3 %h/Projekte/ft8-analyse/ft8_v2_backup.py
+TimeoutStartSec=1800
+Nice=10
+IOSchedulingClass=idle
