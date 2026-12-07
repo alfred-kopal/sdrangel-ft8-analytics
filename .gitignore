@@ -38,3 +38,9 @@ config.local.toml
 *.bak.*
 *.tmp
 *~
+
+# V2 runtime data and backups
+/backups/
+/.ft8_v2_*.lock
+/config.local.toml
+/config.local.toml.bak.*

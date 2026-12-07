@@ -13,3 +13,35 @@ topic_base = "sdrangel/ft8"
 device_id = "sdrangel_ft8"
 device_name = "SDRangel FT8"
 entity_prefix = "sdrangel_ft8"
+
+# FT8/FT4 raw telegram logging and retention
+[raw_logging]
+archive_directory = "~/.local/share/f4exb/SDRangel/ft8/archive_v2"
+maintenance_enabled = true
+maintenance_dry_run = true
+enabled = true
+log_directory = "~/.local/share/f4exb/SDRangel/ft8/logs_v2"
+database = "ft8_v2.sqlite"
+
+# Retention periods in days
+retention_uncompressed_days = 7
+retention_compressed_days = 30
+
+# Archive and cleanup policy
+compression_enabled = true
+compression_level = 6
+delete_after_verified_import = true
+require_database_backup = true
+
+# V2 database backup and retention
+[backup_v2]
+enabled = true
+directory = "backups/v2"
+retention_count = 7
+minimum_verified_backups = 2
+verify_integrity = true
+verify_sha256 = true
+
+# Optional external backup destination
+external_backup_enabled = false
+external_backup_directory = ""
