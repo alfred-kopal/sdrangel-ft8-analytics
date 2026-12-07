@@ -16,7 +16,12 @@ from ft8_v2_lock import (
     PublisherBusy,
 )
 
-CONTROLLER_VERSION = "0.3.0"
+from ft8_v2_quality_publish import (
+    prepare_quality,
+    STATE_TOPIC as QUALITY_STATE_TOPIC,
+)
+
+CONTROLLER_VERSION = "0.4.0"
 CFG = CONFIG["mqtt_v2"]
 
 KINDS = ("summary", "distribution", "map")
@@ -70,6 +75,18 @@ def run(kinds, publish=False):
         print(f"Chunks: {total_chunks}")
         print(f"Payload bytes: {total_bytes}")
 
+        quality_payload = (
+            prepare_quality()
+            if "distribution" in kinds
+            else None
+        )
+
+        if quality_payload is not None:
+            print(
+                f"Quality payload: "
+                f"{len(quality_payload)} bytes"
+            )
+
         if publish:
             with MQTTTransport() as transport:
                 bases = [
@@ -106,6 +123,18 @@ def run(kinds, publish=False):
                         f"slot={manifest['slot']} "
                         f"chunks={manifest['chunks']} OK",
                         flush=True,
+                    )
+
+                if quality_payload is not None:
+                    transport.publish(
+                        QUALITY_STATE_TOPIC,
+                        quality_payload,
+                        retain=True,
+                    )
+
+                    print(
+                        "Quality statistics: OK "
+                        f"({len(quality_payload)} bytes)"
                     )
 
                 print(
