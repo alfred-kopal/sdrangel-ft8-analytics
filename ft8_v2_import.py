@@ -9,6 +9,12 @@ import fcntl
 import json
 import sqlite3
 import tomllib
+import socket
+
+from ft8_config import CONFIG
+from ft8_v2_hardware import register_hardware, resolve_hardware
+
+STATION_ID = socket.gethostname().split(".")[0].lower()
 
 from ft8_v2_crc import validate_crc
 
@@ -113,6 +119,10 @@ def import_file(con, path, stats):
                 if unpack_bits(blob, bit_count) != bits:
                     raise ValueError("BLOB roundtrip failed")
 
+                receiver_id, antenna_id = resolve_hardware(
+                    CONFIG, STATION_ID, r["channel"]
+                )
+
                 con.execute("""
                     INSERT INTO raw_telegrams (
                         file_id,
@@ -121,6 +131,8 @@ def import_file(con, path, stats):
                         timestamp_utc,
                         mode,
                         channel,
+                        receiver_id,
+                        antenna_id,
                         base_frequency_hz,
                         frequency_offset_hz,
                         time_offset_raw_s,
@@ -140,7 +152,7 @@ def import_file(con, path, stats):
                     VALUES (
                         ?, ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?, ?, ?,
-                        ?, ?, ?, ?, ?, ?, ?
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?
                     )
                 """, (
                     file_id,
@@ -149,6 +161,8 @@ def import_file(con, path, stats):
                     r["timestamp"],
                     mode,
                     r["channel"],
+                    receiver_id,
+                    antenna_id,
                     r["base_frequency_hz"],
                     r["frequency_offset_hz"],
                     r["time_offset_raw_s"],
@@ -263,6 +277,11 @@ def main():
                 raise RuntimeError(
                     f"Unexpected database version: {version}"
                 )
+
+            with con:
+                register_hardware(con, CONFIG)
+
+            print(f"Station ID: {STATION_ID}")
 
             for path in sorted(directory.glob("*.jsonl")):
                 try:
