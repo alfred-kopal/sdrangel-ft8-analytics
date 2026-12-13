@@ -45,7 +45,7 @@ Transform decoded radio signals into persistent, geographically referenced recep
 
 *Two SDRplay RSP1B receivers operating simultaneously with FT8, RTTY, WEFAX and satellite tracking configured.*
 
-The current reference implementation uses **SDRangel 8.3.0 with the local patch series 001–004**. The pinned upstream commit is `86cd1c1fc0c411b4854d3a9f1ff23a469b1ffada`.
+The current reference implementation uses **SDRangel 8.3.0 with the local patch series 001–012**. The pinned upstream commit is `86cd1c1fc0c411b4854d3a9f1ff23a469b1ffada`.
 
 The patches extend SDRangel with structured reception logging, physical hardware identification, immutable decoder jobs, sample integrity improvements and SDRplay replay archive protection. All twelve patches are individually checksum-verified.
 
@@ -102,7 +102,7 @@ Physical receiver identity is propagated through the SDRplay reception and decod
 |---|---|
 | Operating system | openSUSE Tumbleweed |
 | Architecture | Linux x86_64 |
-| SDRangel | 8.3.0 – Local Patch Series 001–004 |
+| SDRangel | 8.3.0 – Local Patch Series 001–012 |
 | SDRplay API | 3.15.2 |
 | SDR hardware | 2 × SDRplay RSP1B |
 | FT8/FT4 decoder | Integrated libft8 |

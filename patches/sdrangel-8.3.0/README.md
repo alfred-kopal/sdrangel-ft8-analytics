@@ -1,4 +1,4 @@
-# SDRangel 8.3.0 - Local Patch Series 001-004
+# SDRangel 8.3.0 - Local Patch Series 001-012
 
 ## Upstream
 
