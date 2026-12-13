@@ -95,7 +95,7 @@ def import_file(con, path, stats):
 
                 r = json.loads(line)
 
-                if r["schema_version"] != 2:
+                if r["schema_version"] not in (2, 3):
                     raise ValueError(
                         "Unsupported schema version"
                     )
@@ -119,9 +119,33 @@ def import_file(con, path, stats):
                 if unpack_bits(blob, bit_count) != bits:
                     raise ValueError("BLOB roundtrip failed")
 
+                hardware_type = r.get("hardware_type")
+                hardware_serial = r.get("hardware_serial")
+
+                if not isinstance(hardware_type, str):
+                    hardware_type = None
+
+                if not isinstance(hardware_serial, str):
+                    hardware_serial = None
+
                 receiver_id, antenna_id = resolve_hardware(
-                    CONFIG, STATION_ID, r["channel"]
+                    CONFIG,
+                    STATION_ID,
+                    r["channel"],
+                    schema_version=r["schema_version"],
+                    timestamp=r["timestamp"],
+                    hardware_type=hardware_type,
+                    hardware_serial=hardware_serial,
+                    source_file=path.name
                 )
+
+                # Explicit identity fields must never trigger
+                # legacy channel-based hardware resolution.
+                if r["schema_version"] == 2 and (
+                    "hardware_type" in r
+                    or "hardware_serial" in r
+                ):
+                    receiver_id, antenna_id = None, None
 
                 con.execute("""
                     INSERT INTO raw_telegrams (
@@ -147,12 +171,14 @@ def import_file(con, path, stats):
                         crc_received,
                         crc_calculated,
                         crc_valid,
-                        imported_utc
+                        imported_utc,
+                        hardware_type,
+                        hardware_serial
                     )
                     VALUES (
                         ?, ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?, ?, ?,
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                     )
                 """, (
                     file_id,
@@ -177,7 +203,9 @@ def import_file(con, path, stats):
                     received,
                     calculated,
                     None if valid is None else int(valid),
-                    utc_now()
+                    utc_now(),
+                    hardware_type,
+                    hardware_serial
                 ))
 
                 imported += 1
@@ -273,7 +301,7 @@ def main():
                 "PRAGMA user_version"
             ).fetchone()[0]
 
-            if version != 2:
+            if version != 3:
                 raise RuntimeError(
                     f"Unexpected database version: {version}"
                 )

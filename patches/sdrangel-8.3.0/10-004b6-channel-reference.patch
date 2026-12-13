@@ -1,0 +1,139 @@
+--- a/plugins/channelrx/demodft8/ft8demod.h
++++ b/plugins/channelrx/demodft8/ft8demod.h
+@@ -156,6 +156,9 @@
+ 
+ private:
+ 	DeviceAPI *m_deviceAPI;
++    QString m_channelReference;
++    bool m_referenceHasSourceEngine = false;
++    uint m_referenceEngineUID = 0;
+     QThread *m_thread;
+     FT8DemodBaseband* m_basebandSink;
+     QRecursiveMutex m_mutex;
+--- a/plugins/channelrx/demodft8/ft8demod.cpp
++++ b/plugins/channelrx/demodft8/ft8demod.cpp
+@@ -111,6 +111,22 @@
+         m_deviceAPI->addChannelSink(this);
+         m_deviceAPI->addChannelSinkAPI(this);
+     }
++
++    QMutexLocker m_lock(&m_mutex);
++
++    const int deviceIndex = getDeviceSetIndex();
++    const int channelIndex = getIndexInDeviceSet();
++
++    m_channelReference =
++        (deviceIndex >= 0 && channelIndex >= 0)
++        ? QStringLiteral("d%1c%2")
++            .arg(deviceIndex).arg(channelIndex)
++        : QStringLiteral("unknown");
++
++    auto* engine = deviceAPI->getDeviceSourceEngine();
++
++    m_referenceHasSourceEngine = engine != nullptr;
++    m_referenceEngineUID = engine ? engine->getUID() : 0;
+ }
+ 
+ void FT8Demod::setDeviceCenterFrequency(qint64 centerFrequency, int index)
+@@ -146,7 +162,23 @@
+     QMutexLocker m_lock(&m_mutex);
+ 
+     if (m_running && m_basebandSink) {
+-        m_basebandSink->feed(begin, end);
++        const auto origin = SampleOriginContext::current();
++
++        if (m_referenceHasSourceEngine &&
++            origin.inSourceEngine &&
++            origin.engineUID != m_referenceEngineUID) {
++            // Reject samples from a previous engine binding.
++            return;
++        }
++
++        QString reference = m_channelReference;
++
++        if (reference.isEmpty() ||
++            origin.inSourceEngine != m_referenceHasSourceEngine) {
++            reference = QStringLiteral("unknown");
++        }
++
++        m_basebandSink->feed(begin, end, reference);
+     }
+ }
+ 
+--- a/plugins/channelrx/demodft8/ft8demodbaseband.h
++++ b/plugins/channelrx/demodft8/ft8demodbaseband.h
+@@ -74,7 +74,9 @@
+     FT8DemodBaseband();
+     ~FT8DemodBaseband();
+     void reset();
+-    void feed(const SampleVector::const_iterator& begin, const SampleVector::const_iterator& end);
++    void feed(const SampleVector::const_iterator& begin,
++              const SampleVector::const_iterator& end,
++              const QString& channelReference);
+     MessageQueue *getInputMessageQueue() { return &m_inputMessageQueue; } //!< Get the queue for asynchronous inbound communication
+     int getChannelSampleRate() const;
+ 	void setSpectrumSink(SpectrumVis* spectrumSink) { m_spectrumVis = spectrumSink; m_sink.setSpectrumSink(spectrumSink); }
+@@ -116,6 +118,7 @@
+     bool m_jobInvalidated = true;
+     bool m_originInitialized = false;
+     SampleOriginContext::Origin m_sampleOrigin;
++    QString m_channelReference;
+     QRecursiveMutex m_mutex;
+ 
+     bool handleMessage(const Message& cmd);
+--- a/plugins/channelrx/demodft8/ft8demodbaseband.cpp
++++ b/plugins/channelrx/demodft8/ft8demodbaseband.cpp
+@@ -109,6 +109,7 @@
+     m_ft8Buffer.reset();
+     m_jobInvalidated = true;
+     m_originInitialized = false;
++    m_channelReference.clear();
+     m_sampleOrigin = SampleOriginContext::Origin{};
+     m_channelSampleRate = 0;
+     m_lastProcessPeriodIndex = -1;
+@@ -126,7 +127,10 @@
+     m_ft8DemodWorker->setChannel(channel);
+ }
+ 
+-void FT8DemodBaseband::feed(const SampleVector::const_iterator& begin, const SampleVector::const_iterator& end)
++void FT8DemodBaseband::feed(
++    const SampleVector::const_iterator& begin,
++    const SampleVector::const_iterator& end,
++    const QString& channelReference)
+ {
+     if (begin == end) {
+         return;
+@@ -161,6 +165,7 @@
+                 << "known" << origin.isKnown();
+     }
+ 
++    m_channelReference = channelReference;
+     m_sampleFifo.write(begin, end);
+ }
+ 
+@@ -363,6 +368,7 @@
+         job.baseFrequency =
+             m_deviceCenterFrequency + m_settings.m_inputFrequencyOffset;
+         job.invalidateSequence = m_jobInvalidated;
++        job.channelReference = m_channelReference;
+ 
+         if (m_originInitialized && m_sampleOrigin.isKnown()) {
+             job.hardwareType = m_sampleOrigin.hardwareType;
+--- a/plugins/channelrx/demodft8/ft8demodworker.cpp
++++ b/plugins/channelrx/demodft8/ft8demodworker.cpp
+@@ -380,11 +380,10 @@
+         return;
+     }
+ 
+-    QString channelReference = "d0c0"; // default
+-
+-    if (m_channel) {
+-        channelReference = tr("d%1c%2").arg(m_channel->getDeviceSetIndex()).arg(m_channel->getIndexInDeviceSet());
+-    }
++    const QString channelReference =
++        job.channelReference.isEmpty()
++        ? QStringLiteral("unknown")
++        : job.channelReference;
+ 
+     int hints[2] = { 2, 0 }; // CQ
+     FT8Callback ft8Callback(periodTS, m_baseFrequency, m_packing, channelReference);

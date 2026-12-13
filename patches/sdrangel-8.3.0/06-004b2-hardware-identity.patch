@@ -1,0 +1,147 @@
+--- a/plugins/samplesource/sdrplayv3/sdrplayv3input.h
++++ b/plugins/samplesource/sdrplayv3/sdrplayv3input.h
+@@ -33,6 +33,8 @@
+ 
+ class QNetworkAccessManager;
+ class QNetworkReply;
++#include <QStringList>
++
+ class DeviceAPI;
+ class SDRPlayV3Thread;
+ 
+@@ -156,6 +158,7 @@
+ 
+     virtual void setMessageQueueToGUI(MessageQueue *queue) { m_guiMessageQueue = queue; }
+     virtual const QString& getDeviceDescription() const;
++    Q_INVOKABLE QStringList physicalHardwareIdentity();
+     virtual int getSampleRate() const;
+     virtual void setSampleRate(int sampleRate) { (void) sampleRate; }
+     virtual quint64 getCenterFrequency() const;
+@@ -202,6 +205,7 @@
+ 
+ private:
+     DeviceAPI *m_deviceAPI;
++    const QString m_requestedSerial;
+     QRecursiveMutex m_mutex;
+     SDRPlayV3Settings m_settings;
+     sdrplay_api_DeviceT m_devs[SDRPLAY_MAX_DEVICES];
+--- a/plugins/samplesource/sdrplayv3/sdrplayv3input.cpp
++++ b/plugins/samplesource/sdrplayv3/sdrplayv3input.cpp
+@@ -47,6 +47,7 @@
+ 
+ SDRPlayV3Input::SDRPlayV3Input(DeviceAPI *deviceAPI) :
+     m_deviceAPI(deviceAPI),
++    m_requestedSerial(deviceAPI->getSamplingDeviceSerial()),
+     m_settings(),
+     m_devs{},
+     m_dev(nullptr),
+@@ -101,7 +102,7 @@
+     static bool selectedSinceOpen = false;
+     QMutexLocker openLocker(&openMutex);
+ 
+-    const QString serial = m_deviceAPI->getSamplingDeviceSerial();
++    const QString serial = m_requestedSerial;
+     qDebug() << "SDRPlayV3Input::openDevice: serial" << serial;
+ 
+     if (m_dev != 0)
+@@ -368,6 +369,27 @@
+ const QString& SDRPlayV3Input::getDeviceDescription() const
+ {
+     return m_deviceDescription;
++}
++
++QStringList SDRPlayV3Input::physicalHardwareIdentity()
++{
++    QMutexLocker mutexLocker(&m_mutex);
++
++    if (!m_running || !m_dev || !m_devParams ||
++        m_deviceLost || m_apiFailed) {
++        return {};
++    }
++
++    const QString serial = QString::fromLatin1(m_dev->SerNo);
++
++    if (serial.isEmpty() || serial != m_requestedSerial) {
++        return {};
++    }
++
++    return {
++        QStringLiteral("SDRplayV3"),
++        serial
++    };
+ }
+ 
+ int SDRPlayV3Input::getSampleRate() const
+--- a/plugins/channelrx/demodft8/ft8demodworker.h
++++ b/plugins/channelrx/demodft8/ft8demodworker.h
+@@ -88,12 +88,16 @@
+ 
+         // Structured FT8/FT4 logging for protocol-level analytics.
+         void setStructuredLogging(bool enabled, const QString& mode,
+-                                  qint64 baseFrequency, const QString& logPath)
++                                  qint64 baseFrequency, const QString& logPath,
++                                  const QString& hardwareType,
++                                  const QString& hardwareSerial)
+         {
+             m_structuredLogging = enabled;
+             m_logMode = mode;
+             m_logBaseFrequency = baseFrequency;
+             m_logPath = logPath;
++            m_logHardwareType = hardwareType;
++            m_logHardwareSerial = hardwareSerial;
+         }
+ 
+     private:
+@@ -110,6 +114,8 @@
+         QString m_logMode;
+         qint64 m_logBaseFrequency = 0;
+         QString m_logPath;
++        QString m_logHardwareType;
++        QString m_logHardwareSerial;
+ 
+         void logRawTelegram(const int *bits, float hz0, float off,
+                             const char *comment, float snr, int pass,
+--- a/plugins/channelrx/demodft8/ft8demodworker.cpp
++++ b/plugins/channelrx/demodft8/ft8demodworker.cpp
+@@ -79,7 +79,19 @@
+ 
+     QJsonObject record;
+ 
+-    record["schema_version"] = 2;
++    record["schema_version"] = 3;
++
++    const bool knownIdentity =
++        !m_logHardwareType.isEmpty() &&
++        !m_logHardwareSerial.isEmpty();
++
++    record["hardware_type"] = knownIdentity
++        ? QJsonValue(m_logHardwareType)
++        : QJsonValue(QJsonValue::Null);
++
++    record["hardware_serial"] = knownIdentity
++        ? QJsonValue(m_logHardwareSerial)
++        : QJsonValue(QJsonValue::Null);
+     record["timestamp"] = m_periodTS.toUTC().toString(Qt::ISODateWithMs);
+     record["mode"] = m_logMode;
+     record["channel"] = m_name;
+@@ -328,7 +340,9 @@
+     setEnablePskReporter(job.enablePskReporter);
+     setNbDecoderThreads(job.nbDecoderThreads);
+     setDecoderTimeBudget(job.decoderTimeBudget);
+-    setDecoderMode(job.decoderMode);
++    if (m_decoderMode != job.decoderMode) {
++        setDecoderMode(job.decoderMode);
++    }
+     setUseOSD(job.useOSD);
+     setOSDDepth(job.osdDepth);
+     setOSDLDPCThreshold(job.osdLDPCThreshold);
+@@ -391,7 +405,8 @@
+                     .arg(QCoreApplication::applicationPid());
+ 
+             ft8Callback.setStructuredLogging(
+-                true, decoderMode, m_baseFrequency, rawLogPath);
++                true, decoderMode, m_baseFrequency, rawLogPath,
++                job.hardwareType, job.hardwareSerial);
+         }
+         else
+         {

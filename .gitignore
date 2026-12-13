@@ -50,3 +50,14 @@ config.local.toml
 
 # V2 external browser libraries
 /web/v2/lib/
+
+# Public geographic reference data
+!/web/v2/data/
+/web/v2/data/*
+!/web/v2/data/world.geojson
+!/web/v2/data/country-subunits.geojson
+!/web/v2/data/SHA256SUMS
+
+# Additional reception data and local hardware configuration
+*.jsonl
+hardware.local.toml

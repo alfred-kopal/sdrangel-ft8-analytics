@@ -1,0 +1,389 @@
+:root {
+    color-scheme: light dark;
+    font-family: system-ui, sans-serif;
+
+    --bg: #f3f5f7;
+    --panel: #ffffff;
+    --text: #202630;
+    --muted: #64748b;
+    --border: #d7dde5;
+    --accent: #2679bc;
+    --success: #16803c;
+    --warning: #c18416;
+    --error: #c62828;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #101419;
+        --panel: #1b222c;
+        --text: #e4e9ef;
+        --muted: #94a3b8;
+        --border: #35404e;
+        --accent: #4b9ee8;
+        --success: #4ade80;
+        --warning: #fbbf24;
+        --error: #f87171;
+    }
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 16px;
+    background: var(--bg);
+    color: var(--text);
+}
+
+.dashboard-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+h1 {
+    margin: 0 0 5px;
+    font-size: 1.5rem;
+}
+
+h2 {
+    margin: 0 0 14px;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+.subtitle,
+.panel-status,
+footer {
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.connection-status {
+    padding: 8px 14px;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    color: var(--warning);
+    font-size: 0.85rem;
+}
+
+.connection-status.connected {
+    color: var(--success);
+}
+
+.connection-status.disconnected {
+    color: var(--error);
+}
+
+.controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.period-selector {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+button,
+select {
+    padding: 9px 14px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.9rem;
+}
+
+button {
+    cursor: pointer;
+}
+
+button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+}
+
+button:hover {
+    filter: brightness(1.1);
+}
+
+.summary-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.metric {
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+}
+
+.metric span {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.metric strong {
+    display: block;
+    font-size: 1.65rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.dashboard-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.panel {
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+}
+
+.map-panel {
+    grid-column: 1 / -1;
+}
+
+.map-container {
+    width: 100%;
+    height: clamp(360px, 48vh, 650px);
+    background: var(--bg);
+    border-radius: 5px;
+}
+
+.chart {
+    width: 100%;
+    height: 320px;
+}
+
+.panel-status {
+    margin-top: 10px;
+}
+
+.status-grid {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px 20px;
+    font-size: 0.9rem;
+}
+
+.status-grid dt {
+    color: var(--muted);
+}
+
+.status-grid dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+footer {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 20px;
+}
+
+@media (max-width: 850px) {
+    .dashboard-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    body {
+        padding: 10px;
+    }
+}
+
+@media (max-width: 450px) {
+    .metric strong {
+        font-size: 1.3rem;
+    }
+
+    .chart {
+        height: 280px;
+    }
+
+    button {
+        padding: 7px 10px;
+    }
+}
+
+/* FT8 Analytics V2 - Geographic country statistics */
+
+.country-panel {
+    grid-column: 1 / -1;
+}
+
+.country-panel h3 {
+    margin: 20px 0 12px;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.country-summary {
+    grid-template-columns:
+        repeat(auto-fit, minmax(155px, 1fr));
+}
+
+.country-summary .metric {
+    background: var(--bg);
+}
+
+.country-summary .metric strong {
+    font-size: 1.4rem;
+}
+
+.country-chart {
+    display: grid;
+    gap: 9px;
+    margin-bottom: 20px;
+}
+
+.country-bar-row {
+    display: grid;
+    grid-template-columns:
+        minmax(120px, 200px)
+        minmax(30px, 1fr)
+        minmax(115px, auto);
+    align-items: center;
+    gap: 12px;
+    font-size: 0.85rem;
+}
+
+.country-bar-label {
+    overflow-wrap: anywhere;
+}
+
+.country-bar-track {
+    height: 14px;
+    background: var(--bg);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.country-bar-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 3px;
+}
+
+.country-bar-value {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.country-table-container {
+    width: 100%;
+    max-height: 520px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.country-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.country-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+}
+
+.country-table th button {
+    width: 100%;
+    padding: 10px 8px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    font-size: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.country-table th[aria-sort="ascending"] button,
+.country-table th[aria-sort="descending"] button {
+    color: var(--accent);
+}
+
+.country-table td {
+    padding: 8px 10px;
+    text-align: right;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--border);
+}
+
+.country-table td:first-child {
+    text-align: left;
+    font-weight: 500;
+}
+
+.country-table tbody tr:nth-child(even) {
+    background: var(--bg);
+}
+
+.country-table tbody tr:hover {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.country-table .country-unassigned {
+    color: var(--muted);
+    font-style: italic;
+}
+
+@media (max-width: 600px) {
+    .country-bar-row {
+        grid-template-columns:
+            minmax(85px, 115px)
+            minmax(25px, 1fr)
+            auto;
+        gap: 6px;
+        font-size: 0.75rem;
+    }
+
+    .country-bar-track {
+        height: 10px;
+    }
+
+    .country-summary {
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+    }
+}

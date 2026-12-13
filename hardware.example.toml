@@ -1,0 +1,33 @@
+# Example only. Copy the required sections into config.local.toml.
+# Replace all example serial numbers, station IDs and coordinates.
+# The example position is central Berlin, not an actual receiving station.
+
+[receivers.example-rx-01]
+manufacturer = "SDRplay"
+model = "RSP1B"
+hardware_type = "SDRplayV3"
+serial_number = "EXAMPLE-SERIAL-01"
+station_id = "example-station"
+description = "Example HF receiver"
+
+[[receivers.example-rx-01.antenna_assignments]]
+antenna_id = "example-antenna-01"
+valid_from_utc = "2026-01-01T00:00:00Z"
+
+[antennas.example-antenna-01]
+manufacturer = "Example manufacturer"
+model = "Example antenna"
+antenna_type = "loop"
+latitude = 52.52
+longitude = 13.405
+description = "Example receiving antenna"
+
+# Optional legacy schema-2 mapping.
+# Use only for verified historical source files and time ranges.
+#
+# [channel_mapping.example-station.d0c0]
+# receiver_id = "example-rx-01"
+# antenna_id = "example-antenna-01"
+# valid_from_utc = "2026-01-01T00:00:00Z"
+# valid_until_utc = "2026-01-02T00:00:00Z"
+# source_files = ["20260101_d0c0_FT8_1234.jsonl"]

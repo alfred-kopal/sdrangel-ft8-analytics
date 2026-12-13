@@ -1,0 +1,182 @@
+--- /dev/null
++++ b/sdrbase/dsp/sampleorigin.h
+@@ -0,0 +1,42 @@
++#ifndef INCLUDE_SAMPLEORIGIN_H
++#define INCLUDE_SAMPLEORIGIN_H
++
++#include <QString>
++#include <QtGlobal>
++#include "export.h"
++
++class DeviceSampleSource;
++
++namespace SampleOriginContext
++{
++
++struct Origin
++{
++    bool inSourceEngine = false;
++    quint64 generation = 0;
++    uint engineUID = 0;
++    QString hardwareType;
++    QString hardwareSerial;
++
++    bool isKnown() const
++    {
++        return inSourceEngine &&
++               generation != 0 &&
++               !hardwareType.isEmpty() &&
++               !hardwareSerial.isEmpty();
++    }
++};
++
++SDRBASE_API quint64 registerSource(
++    const DeviceSampleSource* source,
++    const QString& hardwareType,
++    const QString& hardwareSerial);
++
++SDRBASE_API void unregisterSource(
++    const DeviceSampleSource* source);
++
++SDRBASE_API Origin current();
++
++}
++
++#endif
+--- a/sdrbase/dsp/dspdevicesourceengine.cpp
++++ b/sdrbase/dsp/dspdevicesourceengine.cpp
+@@ -20,6 +20,11 @@
+ ///////////////////////////////////////////////////////////////////////////////////
+ 
+ #include "dspdevicesourceengine.h"
++#include "sampleorigin.h"
++#include <QHash>
++#include <QMutex>
++#include <QMutexLocker>
++#include <limits>
+ 
+ #include <dsp/basebandsamplesink.h>
+ #include <dsp/devicesamplesource.h>
+@@ -28,6 +33,106 @@
+ #include <QThread>
+ #include "dsp/dspcommands.h"
+ #include "samplesinkfifo.h"
++
++
++namespace SampleOriginContext
++{
++
++namespace
++{
++
++struct Registry
++{
++    QMutex mutex;
++    QHash<const DeviceSampleSource*, Origin> sources;
++    quint64 generation = 0;
++};
++
++Registry& registry()
++{
++    static Registry instance;
++    return instance;
++}
++
++thread_local Origin activeOrigin;
++
++Origin lookup(const DeviceSampleSource* source)
++{
++    Registry& r = registry();
++    QMutexLocker lock(&r.mutex);
++    return r.sources.value(source);
++}
++
++}
++
++quint64 registerSource(
++    const DeviceSampleSource* source,
++    const QString& hardwareType,
++    const QString& hardwareSerial)
++{
++    if (!source) {
++        return 0;
++    }
++
++    Registry& r = registry();
++    QMutexLocker lock(&r.mutex);
++
++    r.sources.remove(source);
++
++    if (hardwareType.isEmpty() ||
++        hardwareSerial.isEmpty() ||
++        r.generation == std::numeric_limits<quint64>::max()) {
++        return 0;
++    }
++
++    Origin origin;
++    origin.generation = ++r.generation;
++    origin.hardwareType = hardwareType;
++    origin.hardwareSerial = hardwareSerial;
++
++    r.sources.insert(source, origin);
++
++    return origin.generation;
++}
++
++void unregisterSource(const DeviceSampleSource* source)
++{
++    Registry& r = registry();
++    QMutexLocker lock(&r.mutex);
++    r.sources.remove(source);
++}
++
++Origin current()
++{
++    return activeOrigin;
++}
++
++// The source pointer is used only as a registry key.
++// No additional source-pointer dereference is performed.
++class Scope
++{
++public:
++    Scope(const DeviceSampleSource* source, uint engineUID) :
++        m_previous(activeOrigin)
++    {
++        activeOrigin = lookup(source);
++        activeOrigin.inSourceEngine = true;
++        activeOrigin.engineUID = engineUID;
++    }
++
++    ~Scope()
++    {
++        activeOrigin = m_previous;
++    }
++
++    Scope(const Scope&) = delete;
++    Scope& operator=(const Scope&) = delete;
++
++private:
++    Origin m_previous;
++};
++
++}
+ 
+ DSPDeviceSourceEngine::DSPDeviceSourceEngine(uint uid, QObject* parent) :
+ 	QObject(parent),
+@@ -332,6 +437,7 @@
+             }
+ 
+ 			// feed data to direct sinks
++			SampleOriginContext::Scope originScope(m_deviceSampleSource, m_uid);
+ 			for (BasebandSampleSinks::const_iterator it = m_basebandSampleSinks.begin(); it != m_basebandSampleSinks.end(); ++it) {
+ 				(*it)->feed(part1begin, part1end, positiveOnly);
+ 			}
+@@ -347,6 +453,7 @@
+             }
+ 
+ 			// feed data to direct sinks
++			SampleOriginContext::Scope originScope(m_deviceSampleSource, m_uid);
+ 			for (BasebandSampleSinks::const_iterator it = m_basebandSampleSinks.begin(); it != m_basebandSampleSinks.end(); it++) {
+ 				(*it)->feed(part2begin, part2end, positiveOnly);
+ 			}

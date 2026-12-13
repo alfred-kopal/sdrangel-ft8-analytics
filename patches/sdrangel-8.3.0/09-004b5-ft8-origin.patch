@@ -1,0 +1,95 @@
+--- a/plugins/channelrx/demodft8/ft8demod.cpp
++++ b/plugins/channelrx/demodft8/ft8demod.cpp
+@@ -143,7 +143,9 @@
+ {
+     (void) positiveOnly;
+ 
+-    if (m_running) {
++    QMutexLocker m_lock(&m_mutex);
++
++    if (m_running && m_basebandSink) {
+         m_basebandSink->feed(begin, end);
+     }
+ }
+--- a/plugins/channelrx/demodft8/ft8demodbaseband.h
++++ b/plugins/channelrx/demodft8/ft8demodbaseband.h
+@@ -33,6 +33,7 @@
+ #include "ft8demodsink.h"
+ #include "ft8buffer.h"
+ #include "ft8decodejob.h"
++#include "dsp/sampleorigin.h"
+ 
+ class ChannelAPI;
+ class SpectrumVis;
+@@ -113,6 +114,8 @@
+     qint64 m_deviceCenterFrequency;
+     int m_deviceSampleRate = 0;
+     bool m_jobInvalidated = true;
++    bool m_originInitialized = false;
++    SampleOriginContext::Origin m_sampleOrigin;
+     QRecursiveMutex m_mutex;
+ 
+     bool handleMessage(const Message& cmd);
+--- a/plugins/channelrx/demodft8/ft8demodbaseband.cpp
++++ b/plugins/channelrx/demodft8/ft8demodbaseband.cpp
+@@ -108,6 +108,8 @@
+     m_sampleFifo.reset();
+     m_ft8Buffer.reset();
+     m_jobInvalidated = true;
++    m_originInitialized = false;
++    m_sampleOrigin = SampleOriginContext::Origin{};
+     m_channelSampleRate = 0;
+     m_lastProcessPeriodIndex = -1;
+ }
+@@ -126,6 +128,39 @@
+ 
+ void FT8DemodBaseband::feed(const SampleVector::const_iterator& begin, const SampleVector::const_iterator& end)
+ {
++    if (begin == end) {
++        return;
++    }
++
++    const auto origin = SampleOriginContext::current();
++
++    QMutexLocker mutexLocker(&m_mutex);
++
++    const bool changed =
++        !m_originInitialized ||
++        origin.inSourceEngine != m_sampleOrigin.inSourceEngine ||
++        origin.engineUID != m_sampleOrigin.engineUID ||
++        origin.generation != m_sampleOrigin.generation ||
++        origin.hardwareType != m_sampleOrigin.hardwareType ||
++        origin.hardwareSerial != m_sampleOrigin.hardwareSerial;
++
++    if (changed)
++    {
++        m_sampleFifo.reset();
++        m_ft8Buffer.reset();
++        m_jobInvalidated = true;
++
++        m_sampleOrigin = origin;
++        m_originInitialized = true;
++
++        qInfo() << "FT8 SampleOrigin:"
++                << "engine" << origin.engineUID
++                << "generation" << origin.generation
++                << "hardware" << origin.hardwareType
++                << "serial" << origin.hardwareSerial
++                << "known" << origin.isKnown();
++    }
++
+     m_sampleFifo.write(begin, end);
+ }
+ 
+@@ -328,6 +363,11 @@
+         job.baseFrequency =
+             m_deviceCenterFrequency + m_settings.m_inputFrequencyOffset;
+         job.invalidateSequence = m_jobInvalidated;
++
++        if (m_originInitialized && m_sampleOrigin.isKnown()) {
++            job.hardwareType = m_sampleOrigin.hardwareType;
++            job.hardwareSerial = m_sampleOrigin.hardwareSerial;
++        }
+ 
+         job.recordSamples = m_settings.m_recordWav;
+         job.logMessages = m_settings.m_logMessages;

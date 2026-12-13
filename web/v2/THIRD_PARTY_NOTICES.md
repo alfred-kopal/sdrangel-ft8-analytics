@@ -48,3 +48,30 @@ redistributing the bundled libraries.
 - Idempotency: PASS
 - Corrupted archive rejection: PASS
 - Modified existing file protection: PASS
+
+## Geographic map data
+
+The dashboard uses geographic data derived from Natural Earth.
+
+- https://www.naturalearthdata.com/
+- https://www.naturalearthdata.com/about/terms-of-use/
+- https://github.com/nvkelso/natural-earth-vector
+
+License: Public domain.
+
+The exact original upstream revisions were not retained.
+The distributed derived files are identified by their SHA256
+checksums below. Geographic attribution is approximate and
+does not represent a political or legal determination.
+
+### world.geojson
+
+- Source dataset: Natural Earth Admin 0 Countries, 1:110m
+- Features: 177
+- SHA256: `0c1d32f4d32806f49ae4023498d62c88e1f61dcd8d19dbcdcf099bf5b8fc35f5`
+
+### country-subunits.geojson
+
+- Source dataset: Natural Earth Admin 0 Map Subunits, 1:10m
+- Features: 360
+- SHA256: `005d5506506c3fff9c6fefdc4411cc7328842c309589677d34d0c3249f12ee62`

@@ -8,7 +8,7 @@ import sqlite3
 import tomllib
 
 ROOT = Path(__file__).resolve().parent
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def main():
@@ -46,7 +46,8 @@ def main():
             model TEXT,
             serial_number TEXT,
             station_id TEXT,
-            description TEXT
+            description TEXT,
+            hardware_type TEXT
         ) STRICT;
 
         CREATE TABLE antennas (
@@ -111,6 +112,8 @@ def main():
             crc_valid INTEGER
                 CHECK(crc_valid IN (0, 1)),
             imported_utc TEXT NOT NULL,
+            hardware_type TEXT,
+            hardware_serial TEXT,
             CHECK(
                 (mode = 'FT8' AND bit_count = 174
                     AND length(raw_bits) = 22)

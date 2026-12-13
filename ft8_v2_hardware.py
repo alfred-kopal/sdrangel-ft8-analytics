@@ -3,9 +3,25 @@
 
 import math
 import sqlite3
+from datetime import datetime, timezone
 
 from pathlib import Path
 from ft8_config import CONFIG, ROOT
+
+
+def parse_utc(value):
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        raise ValueError("Timezone required")
+    return dt.astimezone(timezone.utc)
+
+
+def within_period(timestamp, period):
+    start = parse_utc(period["valid_from_utc"])
+    end = period.get("valid_until_utc")
+    return timestamp >= start and (
+        end is None or timestamp < parse_utc(end)
+    )
 
 
 def validate_hardware(config):
@@ -60,6 +76,79 @@ def validate_hardware(config):
                 )
 
 
+    identities = set()
+
+    for receiver_id, receiver in receivers.items():
+        hw = receiver.get("hardware_type") or ""
+        serial = receiver.get("serial_number") or ""
+
+        if bool(hw) != bool(serial):
+            raise ValueError(
+                f"Incomplete hardware identity: {receiver_id}"
+            )
+
+        if hw and serial:
+            identity = (receiver["station_id"], hw, serial)
+
+            if identity in identities:
+                raise ValueError(
+                    f"Duplicate hardware identity: {receiver_id}"
+                )
+
+            identities.add(identity)
+
+        assignments = []
+
+        for assignment in receiver.get("antenna_assignments", []):
+            if assignment["antenna_id"] not in antennas:
+                raise ValueError("Unknown assigned antenna")
+
+            start = parse_utc(assignment["valid_from_utc"])
+            end_value = assignment.get("valid_until_utc")
+            end = parse_utc(end_value) if end_value else None
+
+            if end is not None and end <= start:
+                raise ValueError("Invalid antenna validity period")
+
+            assignments.append((start, end))
+
+        assignments.sort(key=lambda item: item[0])
+
+        for previous, current in zip(assignments, assignments[1:]):
+            if previous[1] is None or current[0] < previous[1]:
+                raise ValueError("Overlapping antenna assignments")
+
+    for channels in config.get("channel_mapping", {}).values():
+        for mapping in channels.values():
+            keys = (
+                "valid_from_utc",
+                "valid_until_utc",
+                "source_files"
+            )
+
+            if any(key in mapping for key in keys):
+                if not all(key in mapping for key in keys):
+                    raise ValueError("Incomplete legacy mapping")
+
+                if parse_utc(mapping["valid_until_utc"]) <= parse_utc(
+                    mapping["valid_from_utc"]
+                ):
+                    raise ValueError("Invalid legacy validity period")
+
+                files = mapping["source_files"]
+
+                if not isinstance(files, list) or not files:
+                    raise ValueError("Legacy source files required")
+
+                if any(
+                    not isinstance(name, str)
+                    or not name
+                    or Path(name).name != name
+                    for name in files
+                ):
+                    raise ValueError("Invalid legacy source filename")
+
+
 def register_hardware(con, config):
     validate_hardware(config)
 
@@ -70,9 +159,9 @@ def register_hardware(con, config):
         con.execute("""
             INSERT INTO receivers (
                 receiver_id, manufacturer, model,
-                serial_number, station_id, description
+                serial_number, station_id, description, hardware_type
             )
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(receiver_id) DO NOTHING
         """, (
             receiver_id,
@@ -80,8 +169,52 @@ def register_hardware(con, config):
             receiver.get("model"),
             receiver.get("serial_number") or None,
             receiver["station_id"],
-            receiver.get("description")
+            receiver.get("description"),
+            receiver.get("hardware_type") or None
         ))
+
+        stored = con.execute("""
+            SELECT station_id, hardware_type, serial_number
+            FROM receivers WHERE receiver_id = ?
+        """, (receiver_id,)).fetchone()
+
+        configured = (
+            receiver["station_id"],
+            receiver.get("hardware_type") or None,
+            receiver.get("serial_number") or None
+        )
+
+        for old, new in zip(stored, configured):
+            if old and new and old != new:
+                raise ValueError(
+                    f"Receiver identity conflict: {receiver_id}"
+                )
+
+        con.execute("""
+            UPDATE receivers
+            SET hardware_type = COALESCE(
+                    NULLIF(hardware_type, ''), ?
+                ),
+                serial_number = COALESCE(
+                    NULLIF(serial_number, ''), ?
+                )
+            WHERE receiver_id = ?
+        """, (
+            configured[1], configured[2], receiver_id
+        ))
+
+        if configured[1] and configured[2]:
+            duplicate = con.execute("""
+                SELECT receiver_id FROM receivers
+                WHERE station_id = ?
+                  AND hardware_type = ?
+                  AND serial_number = ?
+                  AND receiver_id != ?
+            """, (*configured, receiver_id)).fetchone()
+
+            if duplicate:
+                raise ValueError("Duplicate stored hardware identity")
+
 
     for antenna_id, antenna in config.get(
         "antennas", {}
@@ -106,14 +239,79 @@ def register_hardware(con, config):
         ))
 
 
-def resolve_hardware(config, station_id, channel):
+def resolve_hardware(
+    config,
+    station_id,
+    channel,
+    *,
+    schema_version=2,
+    timestamp=None,
+    hardware_type=None,
+    hardware_serial=None,
+    source_file=None
+):
+    try:
+        ts = parse_utc(timestamp)
+    except (ValueError, TypeError):
+        return None, None
+
+    if schema_version == 3:
+        if not hardware_type or not hardware_serial:
+            return None, None
+
+        matches = [
+            (receiver_id, receiver)
+            for receiver_id, receiver
+            in config.get("receivers", {}).items()
+            if receiver["station_id"] == station_id
+            and receiver.get("hardware_type") == hardware_type
+            and receiver.get("serial_number") == hardware_serial
+        ]
+
+        if len(matches) != 1:
+            return None, None
+
+        receiver_id, receiver = matches[0]
+
+        antennas = [
+            assignment["antenna_id"]
+            for assignment in receiver.get("antenna_assignments", [])
+            if within_period(ts, assignment)
+        ]
+
+        return (
+            receiver_id,
+            antennas[0] if len(antennas) == 1 else None
+        )
+
+    if schema_version != 2:
+        return None, None
+
+    if hardware_type is not None or hardware_serial is not None:
+        return None, None
+
     mapping = (
         config.get("channel_mapping", {})
         .get(station_id, {})
         .get(channel)
     )
 
-    if mapping is None:
+    if not mapping:
+        return None, None
+
+    if not all(
+        key in mapping for key in (
+            "valid_from_utc",
+            "valid_until_utc",
+            "source_files"
+        )
+    ):
+        return None, None
+
+    if source_file not in mapping["source_files"]:
+        return None, None
+
+    if not within_period(ts, mapping):
         return None, None
 
     return mapping["receiver_id"], mapping["antenna_id"]
@@ -139,7 +337,7 @@ def main():
 
         if con.execute(
             "PRAGMA user_version"
-        ).fetchone()[0] != 2:
+        ).fetchone()[0] != 3:
             raise RuntimeError("Unexpected database version")
 
         con.execute("BEGIN IMMEDIATE")
@@ -165,9 +363,9 @@ def main():
         ).items():
 
             for channel in channels:
-                receiver, antenna = resolve_hardware(
-                    CONFIG, station, channel
-                )
+                mapping = channels[channel]
+                receiver = mapping["receiver_id"]
+                antenna = mapping["antenna_id"]
 
                 print(station, channel, receiver, antenna)
 

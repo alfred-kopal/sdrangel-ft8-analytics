@@ -1,0 +1,87 @@
+--- a/plugins/samplesource/sdrplayv3/sdrplayv3input.cpp
++++ b/plugins/samplesource/sdrplayv3/sdrplayv3input.cpp
+@@ -96,6 +96,11 @@
+ 
+ bool SDRPlayV3Input::openDevice()
+ {
++    // LOCAL PATCH 001: Serialize device selection.
++    static QMutex openMutex;
++    static bool selectedSinceOpen = false;
++    QMutexLocker openLocker(&openMutex);
++
+     const QString serial = m_deviceAPI->getSamplingDeviceSerial();
+     qDebug() << "SDRPlayV3Input::openDevice: serial" << serial;
+ 
+@@ -110,10 +115,37 @@
+         return false;
+     }
+ 
+-    sdrplay_api_LockDeviceApi();
+-
+     sdrplay_api_ErrT err;
+-    unsigned int count;
++
++    // LOCAL PATCH 001: SDRplay API 3.15 requires
++    // another Open before selecting another device.
++    if (selectedSinceOpen)
++    {
++        err = sdrplay_api_Open();
++
++        qInfo() << "SDRPlayV3Input::openDevice:"
++                << "Additional API Open for" << serial
++                << sdrplay_api_GetErrorString(err);
++
++        if (err != sdrplay_api_Success)
++        {
++            return false;
++        }
++
++        selectedSinceOpen = false;
++    }
++
++    err = sdrplay_api_LockDeviceApi();
++
++    if (err != sdrplay_api_Success)
++    {
++        qCritical() << "SDRPlayV3Input::openDevice:"
++                    << "LockDeviceApi failed for" << serial
++                    << sdrplay_api_GetErrorString(err);
++        return false;
++    }
++
++    unsigned int count = 0;
+     if ((err = sdrplay_api_GetDevices(m_devs, &count, sizeof(m_devs) / sizeof(sdrplay_api_DeviceT))) != sdrplay_api_Success)
+     {
+         qCritical() << "SDRPlayV3Input::openDevice: could not get devices: " << sdrplay_api_GetErrorString(err);
+@@ -152,6 +184,11 @@
+         m_dev->rspDuoMode = sdrplay_api_RspDuoMode_Single_Tuner;
+         if ((err = sdrplay_api_SelectDevice(m_dev)) == sdrplay_api_Success)
+         {
++            selectedSinceOpen = true;
++
++            qInfo() << "SDRPlayV3Input::openDevice:"
++                    << "SelectDevice successful for" << serial;
++
+             sdrplay_api_UnlockDeviceApi();
+             if ((err = sdrplay_api_GetDeviceParams(m_dev->dev, &m_devParams)) == sdrplay_api_Success)
+             {
+@@ -165,15 +202,16 @@
+         }
+         else
+         {
+-            qCritical() << "SDRPlayV3Input::openDevice: could not select device: " << sdrplay_api_GetErrorString(err);
++            qCritical() << "SDRPlayV3Input::openDevice:"
++                        << "SelectDevice failed for" << serial
++                        << sdrplay_api_GetErrorString(err);
+             m_dev = nullptr;
+             sdrplay_api_UnlockDeviceApi();
+             return false;
+         }
+     }
+ 
+-    sdrplay_api_UnlockDeviceApi();
+-
++    // LOCAL PATCH 001: API already unlocked.
+     return true;
+ }
+ 

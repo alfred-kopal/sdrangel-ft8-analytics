@@ -13,6 +13,52 @@ import tomllib
 ROOT = Path(__file__).resolve().parent
 
 
+
+def database_schema_version(con):
+    version = con.execute(
+        "PRAGMA user_version"
+    ).fetchone()[0]
+
+    if version not in (2, 3):
+        raise ValueError(
+            f"Unsupported database schema: {version}"
+        )
+
+    metadata = con.execute("""
+        SELECT value FROM schema_metadata
+        WHERE key = 'schema_version'
+    """).fetchone()
+
+    if metadata != (str(version),):
+        raise ValueError("Database schema metadata mismatch")
+
+    return version
+
+
+def verify_backup_schema(database, manifest):
+    expected = manifest.get("database_schema_version", 2)
+
+    if type(expected) is not int or expected not in (2, 3):
+        raise ValueError("Invalid manifest database schema")
+
+    con = sqlite3.connect(
+        database.resolve().as_uri() + "?mode=ro",
+        uri=True,
+        timeout=30
+    )
+
+    try:
+        actual = database_schema_version(con)
+
+        if actual != expected:
+            raise ValueError(
+                f"Backup schema mismatch: "
+                f"manifest={expected}, database={actual}"
+            )
+    finally:
+        con.close()
+
+
 def sha256(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
@@ -84,6 +130,8 @@ def rotate_backups(backup_root, config):
 
             if checksum != manifest["sha256"]:
                 raise ValueError("SHA-256 mismatch")
+
+            verify_backup_schema(database, manifest)
 
             expected = f"{checksum}  {database.name}"
 
@@ -172,14 +220,12 @@ def main():
         dst = sqlite3.connect(backup)
 
         try:
-            if src.execute(
-                "PRAGMA user_version"
-            ).fetchone()[0] != 2:
-                raise RuntimeError("Unexpected schema version")
+            database_schema_version(src)
 
             src.backup(dst, pages=256, sleep=0.1)
 
             dst.execute("PRAGMA journal_mode=DELETE")
+            snapshot_schema_version = database_schema_version(dst)
 
             integrity = dst.execute(
                 "PRAGMA integrity_check"
@@ -229,6 +275,7 @@ def main():
 
         manifest = {
             "schema_version": 2,
+            "database_schema_version": snapshot_schema_version,
             "backup_created_utc": timestamp.isoformat(),
             "database": backup.name,
             "sha256": checksum,

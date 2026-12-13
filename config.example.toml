@@ -49,7 +49,7 @@ external_backup_directory = ""
 [mqtt_v2]
 enabled = false
 topic_base = "sdrangel/ft8/v2"
-client_id = "sdrangel-ft8-v2-hal9000"
+client_id = "sdrangel-ft8-v2-example_station"
 summary_interval_seconds = 15
 distribution_interval_seconds = 60
 map_interval_seconds = 60
@@ -61,5 +61,5 @@ connect_timeout_seconds = 10
 publish_timeout_seconds = 10
 homeassistant_discovery = false
 homeassistant_discovery_prefix = "homeassistant"
-homeassistant_device_id = "sdrangel_ft8_v2_hal9000"
-homeassistant_device_name = "SDRangel FT8 V2 HAL9000"
+homeassistant_device_id = "sdrangel_ft8_v2_example_station"
+homeassistant_device_name = "SDRangel FT8 V2 example_station"

@@ -1,0 +1,297 @@
+--- /dev/null
++++ b/plugins/channelrx/demodft8/ft8decodejob.h
+@@ -0,0 +1,38 @@
++#ifndef INCLUDE_FT8DECODEJOB_H
++#define INCLUDE_FT8DECODEJOB_H
++
++#include <QDateTime>
++#include <QVector>
++#include <QString>
++#include <QMetaType>
++
++#include "ft8demodsettings.h"
++
++struct FT8DecodeJob
++{
++    QVector<qint16> samples;
++    QDateTime periodTS;
++    qint64 baseFrequency = 0;
++    bool invalidateSequence = false;
++
++    QString hardwareType;
++    QString hardwareSerial;
++    QString channelReference;
++
++    bool recordSamples{};
++    bool logMessages{};
++    bool enablePskReporter{};
++    int nbDecoderThreads{};
++    float decoderTimeBudget{};
++    FT8DemodSettings::DecoderMode decoderMode{};
++    bool useOSD{};
++    int osdDepth{};
++    int osdLDPCThreshold{};
++    bool verifyOSD{};
++    int lowFrequency{};
++    int highFrequency{};
++};
++
++Q_DECLARE_METATYPE(FT8DecodeJob)
++
++#endif
+--- a/plugins/channelrx/demodft8/ft8demodbaseband.cpp
++++ b/plugins/channelrx/demodft8/ft8demodbaseband.cpp
+@@ -40,7 +40,7 @@
+ {
+     qDebug("FT8DemodBaseband::FT8DemodBaseband");
+     m_sampleFifo.setSize(SampleSinkFifo::getSizePolicy(48000));
+-    qRegisterMetaType<QVector<qint16>>("QVector<qint16>");
++    qRegisterMetaType<FT8DecodeJob>("FT8DecodeJob");
+ 
+     m_workerThread = new QThread();
+     m_workerThread->setObjectName("FT8DemodBB:W");
+@@ -107,6 +107,7 @@
+     QMutexLocker mutexLocker(&m_mutex);
+     m_sampleFifo.reset();
+     m_ft8Buffer.reset();
++    m_jobInvalidated = true;
+     m_channelSampleRate = 0;
+     m_lastProcessPeriodIndex = -1;
+ }
+@@ -190,6 +191,12 @@
+         QMutexLocker mutexLocker(&m_mutex);
+         DSPSignalNotification& notif = (DSPSignalNotification&) cmd;
+         qDebug() << "FT8DemodBaseband::handleMessage: DSPSignalNotification: basebandSampleRate: " << notif.getSampleRate();
++        if (m_deviceSampleRate != notif.getSampleRate()) {
++            m_deviceSampleRate = notif.getSampleRate();
++            m_ft8Buffer.reset();
++            m_jobInvalidated = true;
++        }
++
+         m_sampleFifo.setSize(SampleSinkFifo::getSizePolicy(notif.getSampleRate()));
+         m_channelizer.setBasebandSampleRate(notif.getSampleRate());
+         m_sink.applyChannelSettings(m_channelizer.getChannelSampleRate(), m_channelizer.getChannelFrequencyOffset());
+@@ -202,9 +209,9 @@
+ 
+         if (notif.getCenterFrequency() != m_deviceCenterFrequency)
+         {
+-            m_ft8DemodWorker->invalidateSequence();
++            m_ft8Buffer.reset();
++            m_jobInvalidated = true;
+             m_deviceCenterFrequency = notif.getCenterFrequency();
+-            m_ft8DemodWorker->setBaseFrequency(m_deviceCenterFrequency + m_settings.m_inputFrequencyOffset);
+         }
+ 
+ 		return true;
+@@ -219,8 +226,8 @@
+ {
+     if ((settingsKeys.contains("inputFrequencyOffset") && (settings.m_inputFrequencyOffset != m_settings.m_inputFrequencyOffset)) || force)
+     {
+-        m_ft8DemodWorker->invalidateSequence();
+-        m_ft8DemodWorker->setBaseFrequency(m_deviceCenterFrequency + settings.m_inputFrequencyOffset);
++        m_ft8Buffer.reset();
++        m_jobInvalidated = true;
+         m_channelizer.setChannelization(FT8DemodSettings::m_ft8SampleRate, settings.m_inputFrequencyOffset);
+         m_sink.applyChannelSettings(m_channelizer.getChannelSampleRate(), m_channelizer.getChannelFrequencyOffset());
+ 
+@@ -241,24 +248,17 @@
+     }
+ 
+     if ((m_settings.m_filterBank[m_settings.m_filterIndex].m_lowCutoff != settings.m_filterBank[settings.m_filterIndex].m_lowCutoff) || force) {
+-        m_ft8DemodWorker->setLowFrequency(settings.m_filterBank[settings.m_filterIndex].m_lowCutoff);
++        m_ft8Buffer.reset();
++        m_jobInvalidated = true;
+     }
+ 
+     if ((m_settings.m_filterBank[m_settings.m_filterIndex].m_rfBandwidth != settings.m_filterBank[settings.m_filterIndex].m_rfBandwidth) || force) {
+-        m_ft8DemodWorker->setHighFrequency(settings.m_filterBank[settings.m_filterIndex].m_rfBandwidth);
+-    }
+-
+-    if ((settingsKeys.contains("recordWav") && (settings.m_recordWav != m_settings.m_recordWav)) || force) {
+-        m_ft8DemodWorker->setRecordSamples(settings.m_recordWav);
+-    }
+-
+-    if ((settingsKeys.contains("logMessages") && (settings.m_logMessages != m_settings.m_logMessages)) || force) {
+-        m_ft8DemodWorker->setLogMessages(settings.m_logMessages);
+-    }
+-
+-    if ((settingsKeys.contains("enablePSKReporter") && (settings.m_enablePSKReporter != m_settings.m_enablePSKReporter)) || force) {
+-        m_ft8DemodWorker->setEnablePskReporter(settings.m_enablePSKReporter);
+-    }
++        m_ft8Buffer.reset();
++        m_jobInvalidated = true;
++    }
++
++
++
+ 
+     if ((settingsKeys.contains("pskReporterCallsign") && (settings.m_pskReporterCallsign != m_settings.m_pskReporterCallsign)) || force) {
+         m_pskReporterWorker->setMyCallsign(settings.m_pskReporterCallsign);
+@@ -272,35 +272,17 @@
+         m_pskReporterWorker->setDecoderInfo(settings.m_pskReporterSoftware);
+     }
+ 
+-    if ((settingsKeys.contains("nbDecoderThreads") && (settings.m_nbDecoderThreads != m_settings.m_nbDecoderThreads)) || force) {
+-        m_ft8DemodWorker->setNbDecoderThreads(settings.m_nbDecoderThreads);
+-    }
+-
+-    if ((settingsKeys.contains("decoderTimeBudget") && (settings.m_decoderTimeBudget != m_settings.m_decoderTimeBudget)) || force) {
+-        m_ft8DemodWorker->setDecoderTimeBudget(settings.m_decoderTimeBudget);
+-    }
+-
+-    if ((settingsKeys.contains("useOSD") && (settings.m_useOSD != m_settings.m_useOSD)) || force) {
+-        m_ft8DemodWorker->setUseOSD(settings.m_useOSD);
+-    }
+-
+-    if ((settingsKeys.contains("osdDepth") && (settings.m_osdDepth != m_settings.m_osdDepth)) || force) {
+-        m_ft8DemodWorker->setOSDDepth(settings.m_osdDepth);
+-    }
+-
+-    if ((settingsKeys.contains("osdLDPCThreshold") && (settings.m_osdLDPCThreshold != m_settings.m_osdLDPCThreshold)) || force) {
+-        m_ft8DemodWorker->setOSDLDPCThreshold(settings.m_osdLDPCThreshold);
+-    }
+-
+-    if ((settingsKeys.contains("verifyOSD") && (settings.m_verifyOSD != m_settings.m_verifyOSD)) || force) {
+-        m_ft8DemodWorker->setVerifyOSD(settings.m_verifyOSD);
+-    }
++
++
++
++
++
+ 
+     if ((settingsKeys.contains("decoderMode") && (settings.m_decoderMode != m_settings.m_decoderMode)) || force)
+     {
+-        m_ft8DemodWorker->setDecoderMode(settings.m_decoderMode);
+         m_pskReporterWorker->setTxMode(FT8DemodSettings::getDecoderModeString(settings.m_decoderMode));
+-        m_ft8DemodWorker->invalidateSequence();
++        m_ft8Buffer.reset();
++        m_jobInvalidated = true;
+         m_lastProcessPeriodIndex = -1;
+     }
+ 
+@@ -327,6 +309,7 @@
+ 
+ void FT8DemodBaseband::tick()
+ {
++    QMutexLocker mutexLocker(&m_mutex);
+     QDateTime nowUTC = QDateTime::currentDateTimeUtc();
+     const int periodMs = FT8DemodSettings::getDecoderFrameDurationMs(m_settings.m_decoderMode);
+     const int activeWindowMs = std::max(periodMs - 1000, 1);
+@@ -339,11 +322,32 @@
+         const qint64 previousPeriodStartMs = (periodIndex - 1) * periodMs;
+         QDateTime periodTs = QDateTime::fromMSecsSinceEpoch(previousPeriodStartMs, Qt::UTC);
+         const int frameSamples = FT8DemodSettings::getDecoderFrameSamples(m_settings.m_decoderMode);
+-        QVector<qint16> samples(frameSamples);
++        FT8DecodeJob job;
++        job.samples.resize(frameSamples);
++        job.periodTS = periodTs;
++        job.baseFrequency =
++            m_deviceCenterFrequency + m_settings.m_inputFrequencyOffset;
++        job.invalidateSequence = m_jobInvalidated;
++
++        job.recordSamples = m_settings.m_recordWav;
++        job.logMessages = m_settings.m_logMessages;
++        job.enablePskReporter = m_settings.m_enablePSKReporter;
++        job.nbDecoderThreads = m_settings.m_nbDecoderThreads;
++        job.decoderTimeBudget = m_settings.m_decoderTimeBudget;
++        job.decoderMode = m_settings.m_decoderMode;
++        job.useOSD = m_settings.m_useOSD;
++        job.osdDepth = m_settings.m_osdDepth;
++        job.osdLDPCThreshold = m_settings.m_osdLDPCThreshold;
++        job.verifyOSD = m_settings.m_verifyOSD;
++        job.lowFrequency = m_settings.m_filterBank[m_settings.m_filterIndex].m_lowCutoff;
++        job.highFrequency = m_settings.m_filterBank[m_settings.m_filterIndex].m_rfBandwidth;
++
+         m_lastProcessPeriodIndex = periodIndex;
+ 
+-        if (m_ft8Buffer.getCurrentBuffer(samples.data(), frameSamples)) {
+-            emit bufferReady(samples, periodTs);
++        if (m_ft8Buffer.getCurrentBuffer(
++                job.samples.data(), frameSamples)) {
++            m_jobInvalidated = false;
++            emit bufferReady(job);
+         } else {
+             qDebug("FT8DemodBaseband::tick: incomplete sample buffer");
+         }
+--- a/plugins/channelrx/demodft8/ft8demodbaseband.h
++++ b/plugins/channelrx/demodft8/ft8demodbaseband.h
+@@ -32,6 +32,7 @@
+ #include "ft8demodsettings.h"
+ #include "ft8demodsink.h"
+ #include "ft8buffer.h"
++#include "ft8decodejob.h"
+ 
+ class ChannelAPI;
+ class SpectrumVis;
+@@ -92,7 +93,7 @@
+ 	 * \param numSamples Number of samples analyzed
+ 	 */
+ 	void levelChanged(qreal rmsLevel, qreal peakLevel, int numSamples);
+-    void bufferReady(QVector<qint16> samples, QDateTime periodTS);
++    void bufferReady(FT8DecodeJob job);
+ 
+ private:
+     SampleSinkFifo m_sampleFifo;
+@@ -110,6 +111,8 @@
+     QThread *m_pskReporterThread;
+     PskReporterWorker *m_pskReporterWorker;
+     qint64 m_deviceCenterFrequency;
++    int m_deviceSampleRate = 0;
++    bool m_jobInvalidated = true;
+     QRecursiveMutex m_mutex;
+ 
+     bool handleMessage(const Message& cmd);
+--- a/plugins/channelrx/demodft8/ft8demodworker.cpp
++++ b/plugins/channelrx/demodft8/ft8demodworker.cpp
+@@ -316,8 +316,29 @@
+     m_ft4Decoder.wait(m_decoderTimeBudget + 1.0);
+ }
+ 
+-void FT8DemodWorker::processBuffer(QVector<qint16> samples, QDateTime periodTS)
+-{
++void FT8DemodWorker::processBuffer(FT8DecodeJob job)
++{
++    auto& samples = job.samples;
++    const QDateTime& periodTS = job.periodTS;
++
++    // Apply frame-specific settings in the worker thread.
++    setBaseFrequency(job.baseFrequency);
++    setRecordSamples(job.recordSamples);
++    setLogMessages(job.logMessages);
++    setEnablePskReporter(job.enablePskReporter);
++    setNbDecoderThreads(job.nbDecoderThreads);
++    setDecoderTimeBudget(job.decoderTimeBudget);
++    setDecoderMode(job.decoderMode);
++    setUseOSD(job.useOSD);
++    setOSDDepth(job.osdDepth);
++    setOSDLDPCThreshold(job.osdLDPCThreshold);
++    setVerifyOSD(job.verifyOSD);
++    setLowFrequency(job.lowFrequency);
++    setHighFrequency(job.highFrequency);
++
++    if (job.invalidateSequence) {
++        invalidateSequence();
++    }
+     const int frameSampleCount = FT8DemodSettings::getDecoderFrameSamples(m_decoderMode);
+ 
+     if (samples.size() != frameSampleCount) {
+--- a/plugins/channelrx/demodft8/ft8demodworker.h
++++ b/plugins/channelrx/demodft8/ft8demodworker.h
+@@ -29,6 +29,7 @@
+ #include "packing.h"
+ 
+ #include "ft8demodsettings.h"
++#include "ft8decodejob.h"
+ 
+ class QDateTime;
+ class MessageQueue;
+@@ -42,7 +43,7 @@
+     FT8DemodWorker();
+     ~FT8DemodWorker();
+ 
+-    void processBuffer(QVector<qint16> samples, QDateTime periodTS);
++    void processBuffer(FT8DecodeJob job);
+     void setRecordSamples(bool recordSamples) { m_recordSamples = recordSamples; }
+     void setLogMessages(bool logMessages) { m_logMessages = logMessages; }
+     void setEnablePskReporter(bool enablePskReporter) { m_enablePskReporter = enablePskReporter; }

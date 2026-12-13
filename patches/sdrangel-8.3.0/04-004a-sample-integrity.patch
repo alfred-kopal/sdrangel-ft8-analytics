@@ -1,0 +1,186 @@
+--- a/plugins/channelrx/demodft8/ft8buffer.cpp
++++ b/plugins/channelrx/demodft8/ft8buffer.cpp
+@@ -25,7 +25,8 @@
+ 
+ FT8Buffer::FT8Buffer() :
+     m_bufferSize(FT8DemodSettings::m_ft8SampleRate*15),
+-    m_sampleIndex(0)
++    m_sampleIndex(0),
++    m_validSamples(0)
+ {
+     m_buffer = new int16_t[2*m_bufferSize];
+ }
+@@ -41,16 +42,34 @@
+     m_buffer[m_sampleIndex] = sample;
+     m_buffer[m_sampleIndex + m_bufferSize] = sample;
+     m_sampleIndex++;
++    if (m_validSamples < m_bufferSize) {
++        ++m_validSamples;
++    }
+ 
+     if (m_sampleIndex == m_bufferSize) {
+         m_sampleIndex = 0;
+     }
+ }
+ 
+-void FT8Buffer::getCurrentBuffer(int16_t *bufferCopy, int samplesToCopy)
++bool FT8Buffer::getCurrentBuffer(int16_t *bufferCopy, int samplesToCopy)
+ {
+     QMutexLocker mlock(&m_mutex);
+-    const int samples = std::max(1, std::min(samplesToCopy, m_bufferSize));
++    if (!bufferCopy || samplesToCopy <= 0 ||
++        samplesToCopy > m_bufferSize ||
++        m_validSamples < samplesToCopy) {
++        return false;
++    }
++
++    const int samples = samplesToCopy;
++
+     const int start = m_sampleIndex + m_bufferSize - samples;
+     std::copy(&m_buffer[start], &m_buffer[start + samples], bufferCopy);
++    return true;
+ }
++
++void FT8Buffer::reset()
++{
++    QMutexLocker mlock(&m_mutex);
++    m_sampleIndex = 0;
++    m_validSamples = 0;
++}
+--- a/plugins/channelrx/demodft8/ft8buffer.h
++++ b/plugins/channelrx/demodft8/ft8buffer.h
+@@ -31,12 +31,14 @@
+     ~FT8Buffer();
+ 
+     void feed(int16_t sample);
+-    void getCurrentBuffer(int16_t *bufferCopy, int samplesToCopy);
++    bool getCurrentBuffer(int16_t *bufferCopy, int samplesToCopy);
++    void reset();
+ 
+ private:
+     int16_t *m_buffer;
+     int m_bufferSize;
+     int m_sampleIndex;
++    int m_validSamples;
+     QMutex m_mutex;
+ };
+ 
+--- a/plugins/channelrx/demodft8/ft8demodbaseband.cpp
++++ b/plugins/channelrx/demodft8/ft8demodbaseband.cpp
+@@ -18,6 +18,7 @@
+ 
+ #include <QDebug>
+ #include <QThread>
++#include <QMetaType>
+ #include <algorithm>
+ 
+ #include "dsp/dspcommands.h"
+@@ -39,7 +40,7 @@
+ {
+     qDebug("FT8DemodBaseband::FT8DemodBaseband");
+     m_sampleFifo.setSize(SampleSinkFifo::getSizePolicy(48000));
+-    m_ft8WorkerBuffer = new int16_t[FT8DemodSettings::m_ft8SampleRate*15];
++    qRegisterMetaType<QVector<qint16>>("QVector<qint16>");
+ 
+     m_workerThread = new QThread();
+     m_workerThread->setObjectName("FT8DemodBB:W");
+@@ -97,7 +98,6 @@
+ {
+     m_workerThread->exit();
+ 	m_workerThread->wait();
+-    delete[] m_ft8WorkerBuffer;
+     m_pskReporterThread->exit();
+     m_pskReporterThread->wait();
+ }
+@@ -106,6 +106,7 @@
+ {
+     QMutexLocker mutexLocker(&m_mutex);
+     m_sampleFifo.reset();
++    m_ft8Buffer.reset();
+     m_channelSampleRate = 0;
+     m_lastProcessPeriodIndex = -1;
+ }
+@@ -338,8 +339,13 @@
+         const qint64 previousPeriodStartMs = (periodIndex - 1) * periodMs;
+         QDateTime periodTs = QDateTime::fromMSecsSinceEpoch(previousPeriodStartMs, Qt::UTC);
+         const int frameSamples = FT8DemodSettings::getDecoderFrameSamples(m_settings.m_decoderMode);
+-        m_ft8Buffer.getCurrentBuffer(m_ft8WorkerBuffer, frameSamples);
+-        emit bufferReady(m_ft8WorkerBuffer, periodTs);
++        QVector<qint16> samples(frameSamples);
+         m_lastProcessPeriodIndex = periodIndex;
+-    }
+-}
++
++        if (m_ft8Buffer.getCurrentBuffer(samples.data(), frameSamples)) {
++            emit bufferReady(samples, periodTs);
++        } else {
++            qDebug("FT8DemodBaseband::tick: incomplete sample buffer");
++        }
++    }
++}
+--- a/plugins/channelrx/demodft8/ft8demodbaseband.h
++++ b/plugins/channelrx/demodft8/ft8demodbaseband.h
+@@ -20,6 +20,7 @@
+ #define INCLUDE_FT8DEMODBASEBAND_H
+ 
+ #include <QObject>
++#include <QVector>
+ #include <QRecursiveMutex>
+ #include <QDateTime>
+ 
+@@ -91,7 +92,7 @@
+ 	 * \param numSamples Number of samples analyzed
+ 	 */
+ 	void levelChanged(qreal rmsLevel, qreal peakLevel, int numSamples);
+-    void bufferReady(int16_t *buffer, QDateTime periodTS);
++    void bufferReady(QVector<qint16> samples, QDateTime periodTS);
+ 
+ private:
+     SampleSinkFifo m_sampleFifo;
+@@ -108,7 +109,6 @@
+     FT8DemodWorker *m_ft8DemodWorker;
+     QThread *m_pskReporterThread;
+     PskReporterWorker *m_pskReporterWorker;
+-    int16_t *m_ft8WorkerBuffer;
+     qint64 m_deviceCenterFrequency;
+     QRecursiveMutex m_mutex;
+ 
+--- a/plugins/channelrx/demodft8/ft8demodworker.cpp
++++ b/plugins/channelrx/demodft8/ft8demodworker.cpp
+@@ -316,9 +316,16 @@
+     m_ft4Decoder.wait(m_decoderTimeBudget + 1.0);
+ }
+ 
+-void FT8DemodWorker::processBuffer(int16_t *buffer, QDateTime periodTS)
++void FT8DemodWorker::processBuffer(QVector<qint16> samples, QDateTime periodTS)
+ {
+     const int frameSampleCount = FT8DemodSettings::getDecoderFrameSamples(m_decoderMode);
++
++    if (samples.size() != frameSampleCount) {
++        qWarning("FT8DemodWorker::processBuffer: unexpected sample count");
++        return;
++    }
++
++    int16_t *buffer = samples.data();
+     const QString decoderMode = FT8DemodSettings::getDecoderModeString(m_decoderMode);
+ 
+     qDebug("FT8DemodWorker::processBuffer: %6.3f %s mode:%s %d:%f [%d:%d]",
+--- a/plugins/channelrx/demodft8/ft8demodworker.h
++++ b/plugins/channelrx/demodft8/ft8demodworker.h
+@@ -21,6 +21,7 @@
+ #define INCLUDE_FT8DEMODWORKER_H
+ 
+ #include <QObject>
++#include <QVector>
+ #include <QSet>
+ 
+ #include "ft8.h"
+@@ -41,7 +42,7 @@
+     FT8DemodWorker();
+     ~FT8DemodWorker();
+ 
+-    void processBuffer(int16_t *buffer, QDateTime periodTS);
++    void processBuffer(QVector<qint16> samples, QDateTime periodTS);
+     void setRecordSamples(bool recordSamples) { m_recordSamples = recordSamples; }
+     void setLogMessages(bool logMessages) { m_logMessages = logMessages; }
+     void setEnablePskReporter(bool enablePskReporter) { m_enablePskReporter = enablePskReporter; }

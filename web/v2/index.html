@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SDRangel FT8 Analytics V2</title>
+
+    <link rel="stylesheet" href="lib/leaflet/leaflet.css">
+    <link rel="stylesheet" href="css/dashboard.css?v=0.1.5">
+</head>
+
+<body>
+
+<header class="dashboard-header">
+    <div>
+        <h1>SDRangel FT8 Analytics V2</h1>
+        <div id="hardware" class="subtitle">Warte auf Empfangsdaten</div>
+    </div>
+
+    <div id="connection-status" class="connection-status">
+        MQTT nicht verbunden
+    </div>
+</header>
+
+<nav class="controls">
+    <div class="period-selector">
+        <button data-period="1h">1 Stunde</button>
+        <button data-period="24h" class="active">24 Stunden</button>
+        <button data-period="7d">7 Tage</button>
+        <button data-period="30d">30 Tage</button>
+        <button data-period="all">Gesamt</button>
+    </div>
+
+    <select id="group-selector" aria-label="Empfangshardware">
+        <option>Warte auf Daten</option>
+    </select>
+</nav>
+
+<section id="summary" class="summary-grid">
+    <article class="metric">
+        <span>Empfangene Telegramme</span>
+        <strong id="metric-receptions">–</strong>
+    </article>
+
+    <article class="metric">
+        <span>Maidenhead-Locator</span>
+        <strong id="metric-locators">–</strong>
+    </article>
+
+    <article class="metric">
+        <span>Mittlere Entfernung</span>
+        <strong id="metric-avg-distance">–</strong>
+    </article>
+
+    <article class="metric">
+        <span>Maximale Entfernung</span>
+        <strong id="metric-max-distance">–</strong>
+    </article>
+
+    <article class="metric">
+        <span>Minimale Entfernung</span>
+        <strong id="metric-min-distance">–</strong>
+    </article>
+
+    <article class="metric">
+        <span>Mittlerer SNR</span>
+        <strong id="metric-snr">–</strong>
+    </article>
+</section>
+
+<main class="dashboard-grid">
+
+    <section class="panel map-panel">
+        <h2>Geografische Empfangsverteilung</h2>
+        <div id="reception-map" class="map-container"></div>
+        <div id="map-status" class="panel-status">Warte auf Kartendaten</div>
+    </section>
+
+    <section class="panel country-panel">
+        <h2>Geografische Länderstatistik</h2>
+
+        <div id="country-summary"
+             class="summary-grid country-summary"></div>
+
+        <h3>Top 10 Länder nach Telegrammen</h3>
+
+        <div id="country-chart"
+             class="country-chart"></div>
+
+        <h3>Länderübersicht</h3>
+
+        <div class="country-table-container">
+            <table id="country-table"
+                   class="country-table"
+                   aria-label="Geografische Länderstatistik">
+            </table>
+        </div>
+
+        <div id="country-status" class="panel-status"
+             aria-live="polite">
+            Warte auf geografische Empfangsdaten
+        </div>
+    </section>
+
+    <section class="panel">
+        <h2>Entfernungsverteilung</h2>
+        <div id="distance-chart" class="chart"></div>
+    </section>
+
+    <section class="panel">
+        <h2>Empfangsrichtungen</h2>
+        <div id="bearing-chart" class="chart"></div>
+    </section>
+
+    <section class="panel">
+        <h2>Signalqualität nach Entfernung</h2>
+        <div id="snr-chart" class="chart"></div>
+    </section>
+
+    <section class="panel">
+        <h2>Empfängerstatus</h2>
+        <dl id="receiver-status" class="status-grid"></dl>
+    </section>
+
+</main>
+
+<footer>
+    <span>FT8 Analytics V2</span>
+    <span id="last-update">Noch keine validierten Daten</span>
+</footer>
+
+<script src="lib/mqtt.min.js"></script>
+<script src="lib/echarts.min.js"></script>
+<script src="lib/leaflet/leaflet.js"></script>
+
+<script src="js/sha256.js"></script>
+<script src="js/snapshot.js"></script>
+<script src="js/receiver.js"></script>
+<script src="js/charts.js?v=0.1.1"></script>
+<script src="js/map.js?v=0.1.7"></script>
+<script src="js/countries.js?v=0.1.6"></script>
+<script src="js/dashboard.js?v=0.1.7"></script>
+
+</body>
+</html>

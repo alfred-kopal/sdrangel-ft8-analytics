@@ -1,0 +1,194 @@
+--- a/plugins/channelrx/demodft8/ft8demodbaseband.cpp
++++ b/plugins/channelrx/demodft8/ft8demodbaseband.cpp
+@@ -146,6 +146,7 @@
+         origin.inSourceEngine != m_sampleOrigin.inSourceEngine ||
+         origin.engineUID != m_sampleOrigin.engineUID ||
+         origin.generation != m_sampleOrigin.generation ||
++        origin.archiveAllowed != m_sampleOrigin.archiveAllowed ||
+         origin.hardwareType != m_sampleOrigin.hardwareType ||
+         origin.hardwareSerial != m_sampleOrigin.hardwareSerial;
+ 
+@@ -426,8 +427,8 @@
+         }
+ 
+         job.recordSamples = m_settings.m_recordWav;
+-        job.logMessages = m_settings.m_logMessages;
+-        job.enablePskReporter = m_settings.m_enablePSKReporter;
++        job.logMessages = m_sampleOrigin.archiveAllowed && (m_settings.m_logMessages);
++        job.enablePskReporter = m_sampleOrigin.archiveAllowed && (m_settings.m_enablePSKReporter);
+         job.nbDecoderThreads = m_settings.m_nbDecoderThreads;
+         job.decoderTimeBudget = m_settings.m_decoderTimeBudget;
+         job.decoderMode = m_settings.m_decoderMode;
+--- a/plugins/channelrx/demodft8/ft8demodsink.cpp
++++ b/plugins/channelrx/demodft8/ft8demodsink.cpp
+@@ -265,6 +265,9 @@
+     delete SSBFilter;
+     SSBFilter = replacement.release();
+ 
++    m_agc.reset(m_agcTarget);
++    m_agc.resetStepCounters();
++
+     m_sum = 0;
+     m_undersampleCount = 0;
+     m_sampleBuffer.clear();
+--- a/plugins/samplesource/sdrplayv3/sdrplayv3input.cpp
++++ b/plugins/samplesource/sdrplayv3/sdrplayv3input.cpp
+@@ -255,6 +255,15 @@
+     // A new acquisition must not inherit old FIFO data.
+     m_sampleFifo.reset();
+ 
++    m_replayBuffer.lock();
++    const bool previousReplay = m_replayBuffer.useReplay();
++    m_replayBuffer.unlock();
++
++    const bool archiveAllowed =
++        !previousReplay &&
++        m_settings.m_replayOffset == 0.0f &&
++        !m_settings.m_replayLoop;
++
+     qDebug() << "SDRPlayV3Input::start";
+ 
+     m_sdrPlayThread = new SDRPlayV3Thread(m_dev, &m_sampleFifo, &m_replayBuffer, this);
+@@ -265,26 +274,34 @@
+ 
+     // Register the selected hardware, not the current
+     // mutable DeviceAPI configuration.
+-    if (m_running && m_dev && m_devParams &&
+-        !m_deviceLost && !m_apiFailed)
+-    {
+-        const QString serial =
+-            QString::fromLatin1(m_dev->SerNo);
+-
+-        if (!serial.isEmpty() &&
+-            serial == m_requestedSerial)
+-        {
+-            const quint64 generation =
+-                SampleOriginContext::registerSource(
+-                    this,
+-                    QStringLiteral("SDRplayV3"),
+-                    serial
+-                );
+-
+-            qInfo() << "SampleOrigin: registered"
+-                    << serial
+-                    << "generation" << generation;
+-        }
++    if (m_running)
++    {
++        QString serial;
++
++        if (m_dev && m_devParams &&
++            !m_deviceLost && !m_apiFailed)
++        {
++            serial = QString::fromLatin1(m_dev->SerNo);
++
++            if (serial != m_requestedSerial) {
++                serial.clear();
++            }
++        }
++
++        const quint64 generation =
++            SampleOriginContext::registerSource(
++                this,
++                serial.isEmpty()
++                    ? QString()
++                    : QStringLiteral("SDRplayV3"),
++                serial,
++                archiveAllowed
++            );
++
++        qInfo() << "SampleOrigin: registered"
++                << serial
++                << "generation" << generation
++                << "archive allowed" << archiveAllowed;
+     }
+ 
+     // sdrplay_api_Init has replaced the callback context, so the API no longer uses the old thread
+@@ -903,6 +920,14 @@
+         m_settings = settings;
+     } else {
+         m_settings.applySettings(settingsKeys, settings);
++    }
++
++    // Latch the prohibition before changing the replay buffer.
++    // Returning to live mode does not clear this prohibition.
++    if (m_settings.m_replayOffset != 0.0f ||
++        m_settings.m_replayLoop)
++    {
++        SampleOriginContext::suppressArchiving(this);
+     }
+ 
+     if (settingsKeys.contains("replayLength") || settingsKeys.contains("devSampleRate") || force) {
+--- a/sdrbase/dsp/dspdevicesourceengine.cpp
++++ b/sdrbase/dsp/dspdevicesourceengine.cpp
+@@ -68,7 +68,8 @@
+ quint64 registerSource(
+     const DeviceSampleSource* source,
+     const QString& hardwareType,
+-    const QString& hardwareSerial)
++    const QString& hardwareSerial,
++    bool archiveAllowed)
+ {
+     if (!source) {
+         return 0;
+@@ -79,14 +80,13 @@
+ 
+     r.sources.remove(source);
+ 
+-    if (hardwareType.isEmpty() ||
+-        hardwareSerial.isEmpty() ||
+-        r.generation == std::numeric_limits<quint64>::max()) {
++    if (r.generation == std::numeric_limits<quint64>::max()) {
+         return 0;
+     }
+ 
+     Origin origin;
+     origin.generation = ++r.generation;
++    origin.archiveAllowed = archiveAllowed;
+     origin.hardwareType = hardwareType;
+     origin.hardwareSerial = hardwareSerial;
+ 
+@@ -100,6 +100,18 @@
+     Registry& r = registry();
+     QMutexLocker lock(&r.mutex);
+     r.sources.remove(source);
++}
++
++void suppressArchiving(const DeviceSampleSource* source)
++{
++    Registry& r = registry();
++    QMutexLocker lock(&r.mutex);
++
++    auto it = r.sources.find(source);
++
++    if (it != r.sources.end()) {
++        it.value().archiveAllowed = false;
++    }
+ }
+ 
+ Origin current()
+--- a/sdrbase/dsp/sampleorigin.h
++++ b/sdrbase/dsp/sampleorigin.h
+@@ -13,6 +13,7 @@
+ struct Origin
+ {
+     bool inSourceEngine = false;
++    bool archiveAllowed = true;
+     quint64 generation = 0;
+     uint engineUID = 0;
+     QString hardwareType;
+@@ -30,9 +31,13 @@
+ SDRBASE_API quint64 registerSource(
+     const DeviceSampleSource* source,
+     const QString& hardwareType,
+-    const QString& hardwareSerial);
++    const QString& hardwareSerial,
++    bool archiveAllowed = true);
+ 
+ SDRBASE_API void unregisterSource(
++    const DeviceSampleSource* source);
++
++SDRBASE_API void suppressArchiving(
+     const DeviceSampleSource* source);
+ 
+ SDRBASE_API Origin current();

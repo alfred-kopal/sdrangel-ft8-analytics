@@ -1,277 +1,211 @@
 # SDRangel FT8 Analytics
 
-Open-source tools for archiving, analyzing and visualizing SDRangel
-FT8/FT4 reception logs using SQLite, MQTT and Home Assistant.
+Open-source reception analytics for SDRangel, FT8 and FT4.
 
-## Current status
+Transform decoded radio signals into persistent, geographically referenced reception statistics with SQLite, MQTT and Home Assistant. Designed for continuous operation, multiple physical receivers, long-term signal analysis and reproducible SDRangel builds.
 
-Operational development version, tested in a continuously running
-reception environment.
+![Live FT8 reception map](docs/screenshots/02-global-reception-map.webp)
 
-Validation on 2026-12-07:
+*Actual reception data from a continuously operating 40 m receiving station. No simulated or synthetic demonstration data.*
 
-- 566,708 archived reception records.
-- Successful incremental import and aggregation.
-- Successful MQTT publication.
-- Successful DXCC period snapshot dry run.
-- Centralized TOML configuration.
-- Automated execution using systemd user units.
+## Real-world performance
 
-## Features
+24-hour reception snapshot, 13 December 2026:
 
-- Byte-exact archival of original log lines as SQLite BLOBs.
-- Incremental, repeatable imports without duplicate records.
-- SHA-256 checksums for original records.
-- Detection of unexpected changes at the import boundary.
-- Separate storage of original records and parsed metadata.
-- UTC timestamps, frequencies, SNR, timing offsets and message text.
-- Parser version tracking and error reporting.
-- Incremental reception and time interval aggregation.
-- DXCC and callsign statistics.
-- Daily, weekly and monthly geographical statistics.
-- MQTT publication with retained messages and QoS 1.
-- Home Assistant MQTT Discovery.
-- Size-limited geographical MQTT snapshots.
-- Double-buffered snapshot publication with SHA-256 manifests.
-- Automatic execution controlled by the SDRangel REST API.
-- Centralized configuration without external Python dependencies.
+| Metric | Result |
+|---|---:|
+| Received messages | 27,638 |
+| Maidenhead locators | 420 |
+| Countries | 47 |
+| Average distance | 1,029 km |
+| Maximum distance | 8,001 km |
+| Average SNR | -15.1 dB |
+| Geographic assignment rate | 92.3% |
+
+## Key features
+
+- Structured FT8 and FT4 raw telegram logging.
+- Persistent, incremental SQLite data processing and preservation of original reception records.
+- Collision-aware callsign hash resolution.
+- Physical receiver identification by hardware type and serial number.
+- Time-dependent receiver-to-antenna assignments.
+- Support for multiple SDR receivers.
+- Maidenhead locator geometry and great-circle paths.
+- Geographic and DXCC statistics.
+- Reception distance and bearing distributions, and signal quality analysis.
+- MQTT publication with verified double-buffered snapshots.
+- Home Assistant integration and MQTT entity discovery.
+- Interactive web dashboard.
+- Automated database backups and integrity verification.
+- Reproducible, isolated SDRangel builds.
+
+## SDRangel integration
+
+![Dual receiver operation](docs/screenshots/01-sdrangel-dual-receiver.webp)
+
+*Two SDRplay RSP1B receivers operating simultaneously with FT8, RTTY, WEFAX and satellite tracking configured.*
+
+The current reference implementation uses **SDRangel 8.3.0 with the local patch series 001–004**. The pinned upstream commit is `86cd1c1fc0c411b4854d3a9f1ff23a469b1ffada`.
+
+The patches extend SDRangel with structured reception logging, physical hardware identification, immutable decoder jobs, sample integrity improvements and SDRplay replay archive protection. All twelve patches are individually checksum-verified.
+
+- [SDRangel 8.3.0 patches](patches/sdrangel-8.3.0/README.md)
+- [Portable Build Manager](tools/sdrangel-build/README.md)
+- [SDRangel upstream project](https://github.com/f4exb/sdrangel)
+
+The earlier [SDRangel 8.2.0 patches](patches/sdrangel-8.2.0/README.md) remain available for historical compatibility.
+
+## Geographic reception analysis
+
+![Country statistics](docs/screenshots/03-country-statistics.webp)
+
+Analyse reception counts, geographic coverage, signal quality, distance and first/last reception timestamps by country. The dashboard supports multiple observation periods, from one hour to the complete available reception history.
+
+Geographic country assignment is based on Maidenhead locator positions. It is distinct from callsign-based DXCC identification. Geographic results are approximate, especially near national boundaries.
+
+## Signal analysis and data integrity
+
+![Signal analysis](docs/screenshots/04-signal-analysis.webp)
+
+The dashboard combines reception statistics with operational monitoring of the MQTT snapshot transport. Distance distributions, reception bearings and SNR statistics support the evaluation of reception conditions.
+
+Snapshot verification, connection status, data age and error counters provide visibility into the integrity of the data pipeline.
 
 ## Architecture
 
-    SDRangel FT8/FT4 reception logs
-                    |
-                    v
-              ft8_import.py
-                    |
-                    v
-                SQLite
-                    |
-          +---------+----------+
-          |                    |
-     RX aggregation       DXCC aggregation
-          |                    |
-     FT8 statistics       Period statistics
-          |                    |
-          +---------+----------+
-                    |
-                   MQTT
-                    |
-              Home Assistant
+```mermaid
+flowchart TD
+    RX1[Physical SDR receiver 1] --> SDR[SDRangel]
+    RX2[Physical SDR receiver 2] --> SDR
+    SDR --> LOG[Structured FT8/FT4 JSONL logs]
+    LOG --> IMP[Incremental importer]
+    IMP --> DB[(SQLite schema 3)]
+    DB --> DEC[Payload decoding]
+    DEC --> DB
+    DB --> GEO[Geographic aggregation]
+    DB --> QA[Quality metrics]
+    DB --> BAK[Verified backups]
+    GEO --> PUB[MQTT snapshot publisher]
+    QA --> PUB
+    PUB --> BROKER[MQTT broker]
+    BROKER --> HA[Home Assistant]
+    BROKER --> WEB[Interactive web dashboard]
+```
 
-The automatic controller executes the importer, reception aggregation,
-DXCC aggregation, period aggregation and general MQTT publisher.
-
-Geographical MQTT snapshots can be published separately.
-
-## Components
-
-| File | Purpose |
-| --- | --- |
-| ft8_config.py | Central configuration loader |
-| ft8_auto.py | Automatic processing controller |
-| ft8_import.py | Incremental SQLite importer |
-| ft8_aggregate.py | Reception and time interval aggregation |
-| ft8_country.py | DXCC and callsign resolution |
-| ft8_country_aggregate.py | Incremental geographical aggregation |
-| ft8_country_periods.py | Daily geographical aggregation |
-| ft8_country_stats.py | Geographical statistics |
-| ft8_country_period_mqtt.py | Period snapshot preparation |
-| ft8_country_publish.py | Double-buffered geographical MQTT publisher |
-| ft8_cty_update.py | CTY database update |
-| ft8_mqtt.py | Reception statistics collection |
-| ft8_publish.py | MQTT and Home Assistant publication |
+Physical receiver identity is propagated through the SDRplay reception and decoding pipeline. Schema-3 receiver assignment uses the recorded hardware identity rather than mutable SDRangel DeviceSet indices. Unidentified sources remain unassigned. Historical schema-2 records can be assigned using explicitly bounded channel mappings and verified source filenames.
 
 ## Requirements
 
-### Tested environment
+### Tested reference environment
 
-| Component | Version |
-| --- | --- |
-| Operating system | openSUSE Tumbleweed 20261117 |
-| SDRangel | 8.2.0 |
-| FT8 decoder | Integrated libft8.so |
+| Component | Version / Specification |
+|---|---|
+| Operating system | openSUSE Tumbleweed |
+| Architecture | Linux x86_64 |
+| SDRangel | 8.3.0 – Local Patch Series 001–004 |
+| SDRplay API | 3.15.2 |
+| SDR hardware | 2 × SDRplay RSP1B |
+| FT8/FT4 decoder | Integrated libft8 |
+| Database schema | 3 |
+| Build Manager | 2.0.1 |
+| GUI framework | Qt5 |
+| CPU | Intel Core i9-13900KS |
+| RAM | 64 GiB |
 | Python | 3.13.18 |
 | SQLite | 3.54.1 |
 
+The reference hardware describes the tested installation, not the minimum hardware requirements.
+
 ### Software requirements
 
-- Python 3.11 or newer, required for tomllib.
-- Compatible SDRangel FT8/FT4 text logs.
-- SQLite support in Python.
-- mosquitto_pub and mosquitto_sub for MQTT integration.
-- An accessible MQTT broker for publication.
-- systemd user manager for optional automatic operation.
+- Python 3.11 or newer, with SQLite support.
+- SDRangel with compatible reception logging (structured JSONL for V2).
+- Mosquitto command-line clients and MQTT broker for MQTT integration.
 - CTY country data for DXCC resolution.
+- systemd user services for optional automated operation.
+- Web browser for the V2 dashboard.
+- Home Assistant for the documented integration.
 
-Python 3.11 is the minimum implied by the configuration loader.
-Full compatibility with every supported Python version has not yet
-been independently tested.
+The Python analytics components do not require external Python packages. Compatibility with every Python version and Linux distribution has not yet been independently tested.
 
-No external Python packages are currently required.
+## Getting started
 
-## Configuration
+1. Clone this repository.
+2. Install the required software dependencies.
+3. Build or install a compatible SDRangel version using the [patch documentation](patches/sdrangel-8.3.0/README.md) and [Build Manager](tools/sdrangel-build/README.md).
+4. Configure the local analytics installation.
+5. Initialize a new V2 database or migrate an existing schema-2 database.
+6. Configure physical receivers and antennas.
+7. Adapt and enable the required processing, backup and publication services in `systemd/`.
+8. Install the dashboard browser libraries using `web/v2/install_vendor.py` and adapt the deployment to the target environment.
 
-Default settings are stored in config.example.toml.
+Configuration examples:
 
-Create config.local.toml to override installation-specific settings.
-Local values override the corresponding default values.
+- [General configuration](config.example.toml)
+- [Hardware configuration](hardware.example.toml)
 
-Example:
+Installation-specific settings belong in `config.local.toml`. Hardware example settings are not loaded automatically. Replace the example receiver serial numbers, station identifiers, antenna identifiers and coordinates with the actual installation values. The station identifier must match the importer's station ID.
 
-    [sdrangel]
-    api = "http://127.0.0.1:8091/sdrangel"
-    logdir = "~/.local/share/f4exb/SDRangel/ft8/logs"
+### Existing installations
 
-    [mqtt]
-    broker = "localhost"
-    port = 1883
-    topic_base = "sdrangel/ft8"
+Existing V2 schema-2 databases must be migrated to schema 3 using `ft8_v2_migrate.py` before starting the updated services.
 
-    [homeassistant]
-    device_id = "sdrangel_ft8"
-    device_name = "SDRangel FT8"
-    entity_prefix = "sdrangel_ft8"
+Stop acquisition, prevent scheduled V2 import, processing, publishing and backup jobs from running, and complete pending imports in a controlled manner. Create and verify a database backup before migration. Preserve the previous software, configuration and raw log files.
 
-The SQLite database is stored as ft8.sqlite in the project directory.
-CTY data is stored in data/cty.dat.
+The migration preserves historical telegrams and their existing hardware assignments. Do not overwrite a schema-3 database with an old schema-2 backup without preserving all newly received data and raw log files.
 
-The local configuration file, reception data and SQLite database
-are excluded from Git version control.
+## Validation
 
-## Installation and usage
+The original reference installation passed:
 
-Clone the repository into a local project directory.
+- Complete Linux Release build with 141 GUI and 136 server plugins.
+- Independent reconstruction of the twelve-patch source tree.
+- 55 synthetic Core, FT8 and FT4 runtime tests.
+- Database migration and incremental import regression tests.
+- Dual SDRplay RSP1B production operation.
+- Live schema-3 JSONL import and physical hardware assignment for the HF receiver.
 
-Create and adjust config.local.toml for your environment.
+The portable Build Manager profile registration and patch application have also been verified. A complete build through the portable manager and validation on additional Linux distributions remain outstanding.
 
-Initialize or update the CTY country database:
-
-    python3 ft8_cty_update.py
-
-Import reception records manually:
-
-    python3 ft8_import.py
-
-Run the automatic processing controller manually:
-
-    python3 ft8_auto.py
-
-The controller requires a running SDRangel receiving device and an
-FT8 demodulator with message logging enabled.
-
-## Import behavior
-
-Records are identified by source file and line number.
-
-The importer derives its progress from SQLite and seeks to the next
-unread byte position. Previously archived original records are preserved.
-
-Unexpected file truncation, changed import boundaries and checksum
-conflicts are recorded in ft8_import.log.
-
-The last line of the lexicographically newest log file is deferred
-until a subsequent import. Older files are processed completely.
-
-Older archived lines are not reverified during every incremental import.
-
-## Database
-
-The original reception archive contains:
-
-- ft8_raw: original bytes, source location, SHA-256 and import timestamp.
-- ft8_decoded: parsed fields, parser version and parsing errors.
-
-Additional aggregation structures support reception statistics,
-time intervals and geographical analysis.
-
-The original reception archive is the authoritative data source.
-
-## Automatic operation with systemd
-
-The optional systemd user units provide recurring execution:
-
-- systemd/ft8-import.service
-- systemd/ft8-import.timer
-
-Copy both unit files into ~/.config/systemd/user/.
-
-Adjust the project directory and Python executable in the service
-if necessary. The supplied service assumes the project is located
-at ~/Projekte/ft8-analyse.
-
-Reload and enable the units:
-
-    systemctl --user daemon-reload
-    systemctl --user enable --now ft8-import.timer
-
-The timer schedules the next execution 15 seconds after the
-previous service execution finishes.
-
-Inspect operation using:
-
-    journalctl --user -u ft8-import.service
-
-## MQTT and Home Assistant
-
-General reception statistics are published to:
-
-    sdrangel/ft8/stats
-
-Register Home Assistant MQTT Discovery entities explicitly:
-
-    python3 ft8_publish.py --discovery
-
-Subsequent executions update the retained statistics without
-repeatedly publishing discovery configurations.
-
-Keep device identifiers and entity prefixes stable to preserve
-existing Home Assistant entities.
-
-### Geographical statistics
-
-Inspect geographical snapshots without modifying MQTT:
-
-    python3 ft8_country_publish.py
-
-Publish retained geographical snapshots explicitly:
-
-    python3 ft8_country_publish.py --publish
-
-The publisher prepares daily, weekly and monthly snapshots.
-
-Payloads are limited to 4096 bytes. Snapshots are written to an
-inactive buffer before the manifest is switched to the new buffer.
-
-Each manifest contains snapshot metadata and a SHA-256 checksum
-of the encoded chunks.
-
-## Limitations and future development
-
-- Active-file detection relies on filename ordering.
-- Import boundary verification is not a complete archive audit.
-- Minimum supported software versions require further testing.
-- Automated regression tests are planned.
-- Antenna and receiver comparisons are planned.
-- Multiple SDRangel instances require further integration work.
-- Geographical MQTT consumers must interpret the snapshot protocol.
-- The supplied systemd service requires installation-specific paths.
+Known limitations include physical replay transitions under load and live channel migration. Replay archive protection currently targets SDRplay sources. Geographic results are based on locator-derived positions, not exact transmitter coordinates.
 
 ## Documentation
 
-The Python source is authoritative.
+| Document | Description |
+|---|---|
+| [SDRangel patches](patches/sdrangel-8.3.0/README.md) | Upstream revision and patch series |
+| [Build Manager](tools/sdrangel-build/README.md) | Reproducible Linux builds |
+| [Configuration example](config.example.toml) | General configuration |
+| [Hardware example](hardware.example.toml) | Receiver and antenna configuration |
+| [Third-party notices](web/v2/THIRD_PARTY_NOTICES.md) | Browser libraries and geographic data |
+| [Source documentation](docs/SOURCE_CODE.md) | Original technical source documentation (V1) |
+| [Legacy V1 documentation](docs/legacy/V1.md) | Original text-log analytics |
 
-Additional technical documentation is available in docs/.
+## Roadmap
+
+- Internationalization: selectable English and German dashboard.
+- Optional satellite AOS preset reload and Doppler-only operation.
+- Further physical replay and live channel migration validation.
+- Receiver and antenna performance comparisons.
+- Additional Linux distribution validation.
+- Upstream contribution of independently reproducible SDRangel fixes.
+
+## Project status
+
+Active development, tested in a continuously operating reception environment. The SDRangel modifications are unofficial and are not an upstream SDRangel release.
+
+Contributions, reproducible bug reports and technical feedback are welcome.
 
 ## Privacy
 
-Reception logs may include callsigns, timestamps and local paths.
+Reception logs may include callsigns, timestamps, hardware identifiers and local paths. Never commit credentials, private configuration, production databases or personal reception logs. The example screenshots show real reception data and an approximate receiving location with the author's consent.
 
-Reception logs, SQLite databases, local configuration files and
-backup files are excluded from Git version control.
+## Author
 
-Do not commit credentials or personal reception data.
+Alfred Kopal
 
 ## License
 
-Licensed under the MIT License.
-See [LICENSE](LICENSE) for the full license text.
+The independent analytics software is licensed under the [MIT License](LICENSE).
+
+SDRangel source modifications retain the applicable upstream GPL license and copyright notices. Geographic reference data is derived from Natural Earth and is public domain. Additional third-party components retain their respective licenses.

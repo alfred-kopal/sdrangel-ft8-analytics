@@ -1,0 +1,78 @@
+--- a/plugins/samplesource/sdrplayv3/sdrplayv3input.cpp
++++ b/plugins/samplesource/sdrplayv3/sdrplayv3input.cpp
+@@ -34,6 +34,7 @@
+ #include "util/simpleserializer.h"
+ #include "dsp/dspcommands.h"
+ #include "sdrplayv3input.h"
++#include "dsp/sampleorigin.h"
+ 
+ #include <device/deviceapi.h>
+ 
+@@ -224,6 +225,8 @@
+         return true;
+     }
+ 
++    SampleOriginContext::unregisterSource(this);
++
+     if (m_apiFailed)
+     {
+         reportError("The SDRplay API service stopped responding when the device was stopped, so the device can't be restarted.\n\n"
+@@ -248,6 +251,9 @@
+         m_deviceDescription = deviceDescription;
+         m_deviceLost = false;
+     }
++
++    // A new acquisition must not inherit old FIFO data.
++    m_sampleFifo.reset();
+ 
+     qDebug() << "SDRPlayV3Input::start";
+ 
+@@ -257,6 +263,30 @@
+     m_sdrPlayThread->startWork();
+     m_running = m_sdrPlayThread->isRunning();
+ 
++    // Register the selected hardware, not the current
++    // mutable DeviceAPI configuration.
++    if (m_running && m_dev && m_devParams &&
++        !m_deviceLost && !m_apiFailed)
++    {
++        const QString serial =
++            QString::fromLatin1(m_dev->SerNo);
++
++        if (!serial.isEmpty() &&
++            serial == m_requestedSerial)
++        {
++            const quint64 generation =
++                SampleOriginContext::registerSource(
++                    this,
++                    QStringLiteral("SDRplayV3"),
++                    serial
++                );
++
++            qInfo() << "SampleOrigin: registered"
++                    << serial
++                    << "generation" << generation;
++        }
++    }
++
+     // sdrplay_api_Init has replaced the callback context, so the API no longer uses the old thread
+     if (m_running && m_stoppedThread)
+     {
+@@ -272,6 +302,8 @@
+ 
+ void SDRPlayV3Input::closeDevice()
+ {
++    SampleOriginContext::unregisterSource(this);
++
+     qDebug() << "SDRPlayV3Input::closeDevice";
+     if (m_apiFailed)
+     {
+@@ -302,6 +334,8 @@
+ void SDRPlayV3Input::stop()
+ {
+     QMutexLocker mutexLocker(&m_mutex);
++
++    SampleOriginContext::unregisterSource(this);
+ 
+     if (!m_running) {
+         return;
