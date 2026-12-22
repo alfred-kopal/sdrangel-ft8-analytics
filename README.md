@@ -304,8 +304,38 @@ Known limitations include physical replay transitions under load and live channe
 | [Configuration example](config.example.toml) | General configuration |
 | [Hardware example](hardware.example.toml) | Receiver and antenna configuration |
 | [Third-party notices](web/v2/THIRD_PARTY_NOTICES.md) | Browser libraries and geographic data |
-| [Source documentation](docs/SOURCE_CODE.md) | Original technical source documentation (V1) |
+| [Python module reference](docs/MODULE_REFERENCE.md) | Automatically generated module index, interfaces and internal dependencies |
+| [Documentation generator](tools/generate_module_reference.py) | Generate and verify the Python module reference |
+| [Historical source documentation](docs/SOURCE_CODE.md) | Original technical source documentation (V1) |
 | [Legacy V1 documentation](docs/legacy/V1.md) | Original text-log analytics |
+
+## Maintaining the Python module reference
+
+The [Python module reference](docs/MODULE_REFERENCE.md) is
+generated directly from the tracked Python source files using
+the Python abstract syntax tree.
+
+It includes the module descriptions, function signatures,
+classes, methods, nested functions and statically identifiable
+internal imports.
+
+Generate an updated reference from the repository root.
+
+    python3 tools/generate_module_reference.py
+
+Verify that the existing reference matches the current source
+tree without modifying the document.
+
+    python3 tools/generate_module_reference.py --check
+
+The verification command returns a non-zero exit status if
+the reference is missing or outdated.
+
+The generator uses the Python standard library and Git.
+It does not import or execute the analyzed project modules.
+
+Include the updated reference when committing changes that
+affect the generated documentation.
 
 ## Roadmap
 
