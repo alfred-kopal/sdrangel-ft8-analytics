@@ -1,0 +1,36 @@
+diff --git a/src/idl_gen_rust.cpp b/src/idl_gen_rust.cpp
+index 861a2e9c..07213cf6 100644
+--- a/src/idl_gen_rust.cpp
++++ b/src/idl_gen_rust.cpp
+@@ -472,7 +472,6 @@ class RustGenerator : public BaseGenerator {
+     // example: f(A, D::E)          -> super::D::E
+     // does not include leaf object (typically a struct type).
+ 
+-    size_t i = 0;
+     std::stringstream stream;
+ 
+     auto s = src->components.begin();
+@@ -483,7 +482,6 @@ class RustGenerator : public BaseGenerator {
+       if (*s != *d) { break; }
+       s++;
+       d++;
+-      i++;
+     }
+ 
+     for (; s != src->components.end(); s++) {
+@@ -589,7 +587,6 @@ class RustGenerator : public BaseGenerator {
+     code_ += "#[derive(Clone, Copy, PartialEq, Debug)]";
+     code_ += "pub enum " + Name(enum_def) + " {";
+ 
+-    int64_t anyv = 0;
+     const EnumVal *minv = nullptr, *maxv = nullptr;
+     for (auto it = enum_def.vals.vec.begin(); it != enum_def.vals.vec.end();
+          ++it) {
+@@ -602,7 +599,6 @@ class RustGenerator : public BaseGenerator {
+ 
+       minv = !minv || minv->value > ev.value ? &ev : minv;
+       maxv = !maxv || maxv->value < ev.value ? &ev : maxv;
+-      anyv |= ev.value;
+     }
+ 
+     code_ += "";
