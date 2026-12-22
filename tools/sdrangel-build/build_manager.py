@@ -17,7 +17,7 @@ import time
 
 HOME = Path(__file__).resolve().parent
 DEFAULT = '8.3.0-local004'
-VERSION = '2.1.0'
+VERSION = '2.1.1'
 
 
 def require(ok, message):
@@ -220,6 +220,16 @@ def build(profile, manifest, root, jobs):
     print('FULL BUILD: PASS')
 
 
+def is_internal_library(name):
+    """Identify SDRangel libraries by SONAME."""
+    import re
+
+    if re.fullmatch(r'libsdrplay_api\.so(?:\.\d+)*', name):
+        return False
+
+    return name.startswith(('libsdr', 'libswagger'))
+
+
 def installed_check(prefix, manifest, logs):
     libraries = list(prefix.rglob('libsdrbase.so'))
     require(len(libraries) == 1, 'Expected one Core library')
@@ -240,8 +250,9 @@ def installed_check(prefix, manifest, logs):
         (logs / f'dependencies-{p.name}-{stamp()}.log').write_text(out)
         require('not found' not in out and 'undefined symbol:' not in out, f'Unresolved dependency: {p.name}')
         for line in out.splitlines():
-            if '=> /' in line and ('libsdr' in line or 'libswagger' in line):
-                resolved = Path(line.split('=>',1)[1].strip().split()[0]).resolve()
+            name, sep, target = line.partition('=>')
+            if sep and target.lstrip().startswith('/') and is_internal_library(name.strip()):
+                resolved = Path(target.strip().rsplit(' (0x', 1)[0]).resolve()
                 require(resolved.is_relative_to(prefix.resolve()), f'Foreign SDRangel library: {resolved}')
         print(f'{p.relative_to(prefix)}: SHA256 {sha(p)}')
     if manifest.get('require_origin_symbols'):
