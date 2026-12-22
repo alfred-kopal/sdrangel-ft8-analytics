@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SDRangel Build Manager V2.0.1: isolated, pinned builds; never deploys."""
+"""SDRangel Build Manager: isolated, pinned builds; never deploys."""
 import argparse
 import contextlib
 import datetime as dt
@@ -17,7 +17,7 @@ import time
 
 HOME = Path(__file__).resolve().parent
 DEFAULT = '8.3.0-local004'
-VERSION = '2.0.1'
+VERSION = '2.1.0'
 
 
 def require(ok, message):
@@ -182,6 +182,19 @@ def stamp():
     return dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
 
 
+def resolve_cmake_options(manifest, install):
+    """Resolve the installation directory for the isolated build."""
+    options = []
+    for option in manifest['cmake_options']:
+        require('@DEPENDENCIES@' not in option,
+                'Unresolved dependency directory in profile')
+        value = option.replace('@INSTALL@', str(install))
+        require('@INSTALL@' not in value,
+                'Unresolved installation directory')
+        options.append(value)
+    return options
+
+
 def build(profile, manifest, root, jobs):
     source = prepare(profile, manifest, root)
     b = root / 'build'
@@ -194,7 +207,7 @@ def build(profile, manifest, root, jobs):
     success.unlink(missing_ok=True)
     env = clean_env()
     args = ['cmake', '-S', source, '-B', b, '-G', manifest['generator'],
-            *manifest['cmake_options'], '-DCMAKE_INSTALL_PREFIX=' + str(install)]
+            *resolve_cmake_options(manifest, install), '-DCMAKE_INSTALL_PREFIX=' + str(install)]
     logged(args, logs / f'configure-{stamp()}.log', env)
     verify_source(source, manifest)
     cache = (b / 'CMakeCache.txt').read_text()
@@ -309,7 +322,12 @@ def register_profile(destination, repo, commit, patches, manifest, reference=Non
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__.replace(
+            'SDRangel Build Manager:',
+            f'SDRangel Build Manager V{VERSION}:'
+        )
+    )
     parser.add_argument('--profile', default=DEFAULT)
     parser.add_argument('--jobs', type=int, default=8)
     subs = parser.add_subparsers(dest='action', required=True)

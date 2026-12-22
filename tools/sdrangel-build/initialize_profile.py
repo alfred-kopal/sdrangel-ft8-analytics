@@ -14,14 +14,58 @@ parser.add_argument("--repo", required=True, type=Path)
 parser.add_argument("--cmake-option", action="append", default=[])
 parser.add_argument("--runtime-library-dir", action="append", default=[])
 parser.add_argument("--strict-plugin-inventory", action="store_true")
+parser.add_argument(
+    "--profile",
+    choices=(bm.DEFAULT, "8.3.0-kubuntu-014"),
+    default=bm.DEFAULT,
+    help="Select the pinned reference profile"
+)
+parser.add_argument(
+    "--dependencies",
+    type=Path,
+    help="Root directory of locally installed dependencies"
+)
 args = parser.parse_args()
 
 home = Path(__file__).resolve().parent
 repo = args.repo.resolve(strict=True)
 
+suffix = "" if args.profile == bm.DEFAULT else "-kubuntu"
+
 manifest = json.loads(
-    (home / "reference-profile.json").read_text()
+    (home / f"reference-profile{suffix}.json").read_text()
 )
+
+bm.require(
+    manifest["profile"] == args.profile,
+    "Reference profile name mismatch"
+)
+
+needs_dependencies = any(
+    "@DEPENDENCIES@" in option
+    for option in manifest["cmake_options"]
+)
+
+if needs_dependencies:
+    bm.require(
+        args.dependencies is not None,
+        "This profile requires --dependencies"
+    )
+    dependencies = args.dependencies.resolve(strict=True)
+    bm.require(dependencies.is_dir(), "Invalid dependency directory")
+    bm.require(
+        not any(c in str(dependencies) for c in (";", "@", "\n", "\r")),
+        "Unsupported character in dependency directory"
+    )
+    manifest["cmake_options"] = [
+        option.replace("@DEPENDENCIES@", str(dependencies))
+        for option in manifest["cmake_options"]
+    ]
+else:
+    bm.require(
+        args.dependencies is None,
+        "Selected profile does not use a dependency directory"
+    )
 
 commit = manifest["commit"]
 
@@ -67,7 +111,7 @@ manifest["runtime_library_dirs"] = [
 
 if args.strict_plugin_inventory:
     manifest["expected_plugins"] = json.loads(
-        (home / "reference-plugins.json").read_text()
+        (home / f"reference-plugins{suffix}.json").read_text()
     )
 
 patchdir = home.parents[1] / "patches/sdrangel-8.3.0"
@@ -80,7 +124,7 @@ patches = [
 with (home / ".manager.lock").open("a") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     bm.register_profile(
-        bm.profile_path(bm.DEFAULT),
+        bm.profile_path(args.profile),
         repo, commit, patches, manifest
     )
 
