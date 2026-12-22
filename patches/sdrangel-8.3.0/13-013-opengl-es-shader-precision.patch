@@ -1,0 +1,28 @@
+--- a/sdrgui/gui/glshadercolors.cpp
++++ b/sdrgui/gui/glshadercolors.cpp
+@@ -171,11 +171,11 @@
+ 
+ const QString GLShaderColors::m_vertexShaderSourceSimple2 = QString(
+ 		"uniform highp mat4 uMatrix;\n"
+ 		"attribute highp vec4 vertex;\n"
+         "attribute vec3 v_color;\n"
+-        "varying vec3 f_color;\n"
++        "varying mediump vec3 f_color;\n"
+         "void main() {\n"
+ 		"    gl_Position = uMatrix * vertex;\n"
+         "    f_color = v_color;\n"
+ 		"}\n"
+ 		);
+@@ -192,11 +192,11 @@
+ 		"}\n"
+ 		);
+ 
+ const QString GLShaderColors::m_fragmentShaderSourceColored2 = QString(
+         "uniform mediump float uAlpha;\n"
+-        "varying vec3 f_color;\n"
++        "varying mediump vec3 f_color;\n"
+ 		"void main() {\n"
+ 		"    gl_FragColor = vec4(f_color.r, f_color.g, f_color.b, uAlpha);\n"
+ 		"}\n"
+ 		);
+ 
