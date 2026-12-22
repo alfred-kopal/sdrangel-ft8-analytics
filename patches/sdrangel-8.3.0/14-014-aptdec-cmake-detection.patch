@@ -1,0 +1,10 @@
+--- a/cmake/Modules/FindAptDec.cmake
++++ b/cmake/Modules/FindAptDec.cmake
+@@ -26,6 +26,7 @@
+ 
+     INCLUDE(FindPackageHandleStandardArgs)
+     FIND_PACKAGE_HANDLE_STANDARD_ARGS(AptDec DEFAULT_MSG APT_LIBRARIES APT_INCLUDE_DIR)
++    set(APT_FOUND "${AptDec_FOUND}")
+     MARK_AS_ADVANCED(APT_LIBRARIES APT_INCLUDE_DIR)
+ 
+ ENDIF(NOT APT_FOUND)
