@@ -54,6 +54,7 @@ def collect_stats():
         "today_rx": today_count,
         "rx_15m_current": interval_rows.get(current_bucket.isoformat(), 0),
         "rx_15m_last": interval_rows.get(previous_bucket.isoformat(), 0),
+        "rx_15m_last_bucket_utc": previous_bucket.isoformat(),
         "today_avg_snr": round(avg_snr, 1) if avg_snr is not None else None,
         "last_message": latest[1] if latest else None,
         "last_rx_utc": latest[0] if latest else None,

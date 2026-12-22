@@ -55,6 +55,15 @@ def main():
                 "value_template": "{{ value_json." + key + " }}",
                 "device": DEVICE,
             }
+            if key == "rx_15m_last":
+                # Use the Home Assistant supervised interval topic.
+                interval_topic = f"{TOPIC_BASE}/interval/15m_last"
+                config["state_topic"] = interval_topic
+                config["value_template"] = "{{ value_json.count }}"
+                config["json_attributes_topic"] = interval_topic
+                config["json_attributes_template"] = (
+                    "{{ {'bucket_utc': value_json.bucket_utc, 'origin': value_json.origin} | to_json }}"
+                )
             if unit:
                 config["unit_of_measurement"] = unit
             if state_class:
