@@ -45,12 +45,14 @@ Transform decoded radio signals into persistent, geographically referenced recep
 
 *Two SDRplay RSP1B receivers operating simultaneously with FT8, RTTY, WEFAX and satellite tracking configured.*
 
-The current reference implementation uses **SDRangel 8.3.0 with the local patch series 001–012**. The pinned upstream commit is `86cd1c1fc0c411b4854d3a9f1ff23a469b1ffada`.
+The current Kubuntu reference build uses **SDRangel 8.3.0 with the local patch series 001–014**. The original openSUSE reference profile with patches 001–012 remains available. The pinned upstream commit is `86cd1c1fc0c411b4854d3a9f1ff23a469b1ffada`.
 
-The patches extend SDRangel with structured reception logging, physical hardware identification, immutable decoder jobs, sample integrity improvements and SDRplay replay archive protection. All twelve patches are individually checksum-verified.
+The patches extend SDRangel with structured reception logging, physical hardware identification, immutable decoder jobs, sample integrity improvements and SDRplay replay archive protection. All fourteen patches are individually checksum-verified. Patches 013 and 014 address OpenGL ES shader precision compatibility and automatic APT decoder dependency detection.
 
 - [SDRangel 8.3.0 patches](patches/sdrangel-8.3.0/README.md)
-- [Portable Build Manager](tools/sdrangel-build/README.md)
+- [Build Manager 2.1.1](tools/sdrangel-build/README.md)
+- [Dependency Manager 1.0.0](tools/sdrangel-build/dependencies/README.md)
+- [Kubuntu dependency manifest](tools/sdrangel-build/dependencies/manifest-kubuntu.json)
 - [SDRangel upstream project](https://github.com/f4exb/sdrangel)
 
 The earlier [SDRangel 8.2.0 patches](patches/sdrangel-8.2.0/README.md) remain available for historical compatibility.
@@ -96,7 +98,68 @@ Physical receiver identity is propagated through the SDRplay reception and decod
 
 ## Requirements
 
-### Tested reference environment
+### Current SDRangel reference environment
+
+| Component | Version / Specification |
+|---|---|
+| Operating system | Kubuntu 26.04.1 LTS |
+| Architecture | Linux x86_64 |
+| Desktop | KDE Plasma 6.6.7 / Wayland |
+| SDRangel | 8.3.0 – Local Patch Series 001–014 |
+| Reference profile | `8.3.0-kubuntu-014` |
+| SDRplay API | 3.15 series |
+| SDR hardware | 2 × SDRplay RSP1B |
+| GUI framework | Qt 6.10.2 |
+| Compiler | GCC 15.2.0 |
+| Build system | CMake 4.2.3 / Ninja 1.13.2 |
+| Build Manager | 2.1.1 |
+| Dependency Manager | 1.0.0 |
+| GUI plugins | 125 |
+| Server plugins | 120 |
+| CPU | Intel Core i9-13900KS |
+| RAM | 64 GiB |
+
+### Migration from openSUSE to Kubuntu
+
+The SDRangel reference workstation was migrated from openSUSE
+Tumbleweed to Kubuntu 26.04.1 LTS in December 2026.
+
+The migration followed difficulties maintaining the Map and
+Qt WebEngine functionality after system updates. During the
+investigation, incompatible ICU library requirements were
+encountered when attempting to restore the Qt5 environment.
+
+The migration provided an opportunity to establish a Qt6-based
+reference build on a long-term support distribution and to
+automate the preparation of external source dependencies.
+
+The original openSUSE profile remains available for compatibility
+and historical comparison.
+
+| Build characteristic | openSUSE | Kubuntu |
+|---|---:|---:|
+| Application patches | 12 | 14 |
+| GUI plugins | 141 | 125 |
+| Server plugins | 136 | 120 |
+| Total plugins | 277 | 245 |
+| Common plugin entries | 233 | 233 |
+| Profile-specific entries | 44 | 12 |
+
+The Kubuntu reference build adds APT decoding, Inmarsat-C
+decoding, Morse decoding, Star Tracker and SigMF recording and
+playback support compared with the original reference inventory.
+
+The openSUSE profile includes additional hardware-specific
+plugins. A summary and links to both complete plugin
+inventories are available in the
+[Build Manager documentation](tools/sdrangel-build/README.md).
+
+The SDRangel application has been deployed on the Kubuntu
+reference workstation. Migration and end-to-end validation of
+the analytics services, MQTT publication and Home Assistant
+integration remain in progress.
+
+### Original openSUSE reference environment
 
 | Component | Version / Specification |
 |---|---|
@@ -132,7 +195,7 @@ The Python analytics components do not require external Python packages. Compati
 
 1. Clone this repository.
 2. Install the required software dependencies.
-3. Build or install a compatible SDRangel version using the [patch documentation](patches/sdrangel-8.3.0/README.md) and [Build Manager](tools/sdrangel-build/README.md).
+3. Build or install a compatible SDRangel version. For the Kubuntu reference build, prepare the external libraries using the [Dependency Manager](tools/sdrangel-build/dependencies/README.md), then follow the [Build Manager](tools/sdrangel-build/README.md) instructions. See the [patch documentation](patches/sdrangel-8.3.0/README.md) for the application modifications.
 4. Configure the local analytics installation.
 5. Initialize a new V2 database or migrate an existing schema-2 database.
 6. Configure physical receivers and antennas.
@@ -156,6 +219,8 @@ The migration preserves historical telegrams and their existing hardware assignm
 
 ## Validation
 
+### Original openSUSE reference installation
+
 The original reference installation passed:
 
 - Complete Linux Release build with 141 GUI and 136 server plugins.
@@ -165,7 +230,64 @@ The original reference installation passed:
 - Dual SDRplay RSP1B production operation.
 - Live schema-3 JSONL import and physical hardware assignment for the HF receiver.
 
-The portable Build Manager profile registration and patch application have also been verified. A complete build through the portable manager and validation on additional Linux distributions remain outstanding.
+### Kubuntu build reproduction
+
+A complete isolated build reproduction was performed on
+22 December 2026 using the Kubuntu reference environment.
+
+| Verification | Result |
+|---|---|
+| External source dependency builds | 9/9 |
+| Pinned dependency submodules | 3/3 |
+| External compatibility patches | 2/2 |
+| SDRangel application patches | 14/14 |
+| Reconstructed CMake options | 153/153 |
+| Compilation errors | 0 |
+| Additional compiler warnings compared with production | 0 |
+| GUI plugin inventory | 125/125 |
+| Server plugin inventory | 120/120 |
+| Dynamic dependency checks | 247/247 |
+| Isolated Qt plugin instantiation | 245/245 |
+| Unexpected project library paths | 0 |
+| Static MBEVocoder link checks | 4/4 |
+| Installation recovery without recompilation | Passed |
+
+All nine external source dependencies were rebuilt using
+the pinned dependency manifest.
+
+The resulting SDRangel installation was verified independently
+of the production installation. Both application executables
+and all 245 plugins passed dynamic dependency checks without
+an externally supplied library search path.
+
+Each plugin was also loaded and instantiated in a separate
+Qt process.
+
+### Kubuntu production validation
+
+The operational installation was verified with two physical
+SDRplay RSP1B receivers.
+
+- Correct physical receiver assignment.
+- Simultaneous operation of both receivers.
+- FT8 reception and schema-3 JSONL recording.
+- Recorded physical receiver identity and UTC timestamps.
+- Satellite Tracker and Map availability.
+- Separate local Web API and MCP server ports.
+- Successful loading of the GUI plugin inventory.
+
+### Validation limits
+
+The isolated reproduction was performed on the reference host.
+Independent installation on a freshly provisioned system and
+functional testing of every individual plugin remain outstanding.
+
+The compiler warning inventory matched the production build.
+Individual warnings remain subject to further investigation.
+
+Source and build reconstruction have been validated.
+Bit-for-bit binary reproducibility across different installation
+prefixes has not been established.
 
 Known limitations include physical replay transitions under load and live channel migration. Replay archive protection currently targets SDRplay sources. Geographic results are based on locator-derived positions, not exact transmitter coordinates.
 
@@ -174,7 +296,11 @@ Known limitations include physical replay transitions under load and live channe
 | Document | Description |
 |---|---|
 | [SDRangel patches](patches/sdrangel-8.3.0/README.md) | Upstream revision and patch series |
-| [Build Manager](tools/sdrangel-build/README.md) | Reproducible Linux builds |
+| [Build Manager](tools/sdrangel-build/README.md) | Isolated Linux builds and reference profiles |
+| [Dependency Manager](tools/sdrangel-build/dependencies/README.md) | Automated source dependency preparation and verification |
+| [Dependency manifest](tools/sdrangel-build/dependencies/manifest-kubuntu.json) | Pinned Kubuntu dependency revisions and build options |
+| [Kubuntu reference profile](tools/sdrangel-build/reference-profile-kubuntu.json) | SDRangel build configuration and patch checksums |
+| [Kubuntu plugin inventory](tools/sdrangel-build/reference-plugins-kubuntu.json) | Verified GUI and server plugin inventory |
 | [Configuration example](config.example.toml) | General configuration |
 | [Hardware example](hardware.example.toml) | Receiver and antenna configuration |
 | [Third-party notices](web/v2/THIRD_PARTY_NOTICES.md) | Browser libraries and geographic data |
