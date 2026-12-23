@@ -19,7 +19,7 @@ def database_schema_version(con):
         "PRAGMA user_version"
     ).fetchone()[0]
 
-    if version not in (2, 3):
+    if version not in (2, 3, 4):
         raise ValueError(
             f"Unsupported database schema: {version}"
         )
@@ -38,7 +38,7 @@ def database_schema_version(con):
 def verify_backup_schema(database, manifest):
     expected = manifest.get("database_schema_version", 2)
 
-    if type(expected) is not int or expected not in (2, 3):
+    if type(expected) is not int or expected not in (2, 3, 4):
         raise ValueError("Invalid manifest database schema")
 
     con = sqlite3.connect(

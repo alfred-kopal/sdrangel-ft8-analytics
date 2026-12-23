@@ -1,0 +1,11 @@
+[Unit]
+Description=SDRangel FT8 V2 processing every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+Persistent=false
+Unit=ft8-v2-pipeline.service
+
+[Install]
+WantedBy=timers.target

@@ -337,7 +337,7 @@ def main():
 
         if con.execute(
             "PRAGMA user_version"
-        ).fetchone()[0] != 3:
+        ).fetchone()[0] not in (3, 4):
             raise RuntimeError("Unexpected database version")
 
         con.execute("BEGIN IMMEDIATE")

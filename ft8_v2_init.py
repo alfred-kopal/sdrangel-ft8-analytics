@@ -8,7 +8,7 @@ import sqlite3
 import tomllib
 
 ROOT = Path(__file__).resolve().parent
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def main():
@@ -103,10 +103,10 @@ def main():
             correct_bits INTEGER,
             decoder_info TEXT,
             disposition TEXT NOT NULL,
-            payload_demasked INTEGER NOT NULL
+            payload_demasked INTEGER
                 CHECK(payload_demasked IN (0, 1)),
-            bit_count INTEGER NOT NULL,
-            raw_bits BLOB NOT NULL,
+            bit_count INTEGER,
+            raw_bits BLOB,
             crc_received INTEGER,
             crc_calculated INTEGER,
             crc_valid INTEGER
@@ -114,13 +114,37 @@ def main():
             imported_utc TEXT NOT NULL,
             hardware_type TEXT,
             hardware_serial TEXT,
-            CHECK(
-                (mode = 'FT8' AND bit_count = 174
-                    AND length(raw_bits) = 22)
+            raw_text BLOB,
+    CHECK (
+        (
+            schema_version=1
+            AND mode='FT8'
+            AND raw_text IS NOT NULL
+            AND length(raw_text)>0
+            AND raw_bits IS NULL
+            AND bit_count IS NULL
+            AND payload_demasked IS NULL
+            AND time_offset_raw_s IS NULL
+            AND crc_received IS NULL
+            AND crc_calculated IS NULL
+            AND crc_valid IS NULL
+        )
+        OR
+        (
+            schema_version>=2
+            AND raw_text IS NULL
+            AND raw_bits IS NOT NULL
+            AND bit_count IS NOT NULL
+            AND payload_demasked IS NOT NULL
+            AND (
+                (mode='FT8' AND bit_count=174
+                    AND length(raw_bits)=22)
                 OR
-                (mode = 'FT4' AND bit_count = 91
-                    AND length(raw_bits) = 12)
-            ),
+                (mode='FT4' AND bit_count=91
+                    AND length(raw_bits)=12)
+            )
+        )
+    ),
             UNIQUE(file_id, source_offset)
         ) STRICT;
 

@@ -37,7 +37,7 @@ require_database_backup = true
 [backup_v2]
 enabled = true
 directory = "backups/v2"
-retention_count = 7
+retention_count = 2
 minimum_verified_backups = 2
 verify_integrity = true
 verify_sha256 = true

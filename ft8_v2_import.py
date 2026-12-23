@@ -301,7 +301,7 @@ def main():
                 "PRAGMA user_version"
             ).fetchone()[0]
 
-            if version != 3:
+            if version not in (3, 4):
                 raise RuntimeError(
                     f"Unexpected database version: {version}"
                 )

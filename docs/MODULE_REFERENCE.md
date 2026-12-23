@@ -20,20 +20,20 @@ The linked source files are authoritative.
 
 | Component | Modules | Lines | Functions | Methods | Nested | Classes |
 |---|---:|---:|---:|---:|---:|---:|
-| FT8 V1 and shared components | 13 | 1513 | 29 | 4 | 3 | 1 |
-| FT8 V2 | 20 | 5907 | 102 | 20 | 1 | 4 |
+| FT8 V1 and shared components | 13 | 1646 | 31 | 4 | 4 | 1 |
+| FT8 V2 | 20 | 6151 | 103 | 20 | 1 | 4 |
 | SDRangel Build Manager | 2 | 538 | 25 | 0 | 0 | 0 |
 | SDRangel Dependency Manager | 5 | 930 | 25 | 0 | 0 | 0 |
 | Web dashboard tools | 1 | 199 | 3 | 0 | 0 | 0 |
 | Project maintenance | 1 | 571 | 11 | 5 | 0 | 1 |
-| **Total** | **42** | **9658** | **195** | **29** | **4** | **6** |
+| **Total** | **42** | **10035** | **198** | **29** | **5** | **6** |
 
 ## Documentation coverage
 
 | Item | Documented | Total | Coverage |
 |---|---:|---:|---:|
 | Modules | 42 | 42 | 100.0% |
-| Functions, methods and classes | 44 | 234 | 18.8% |
+| Functions, methods and classes | 49 | 238 | 20.6% |
 
 ## Module index
 
@@ -50,7 +50,7 @@ The linked source files are authoritative.
 | [`ft8_country_stats.py`](../ft8_country_stats.py) | Calculate FT8 reception statistics by CTY.DAT entity. |
 | [`ft8_cty_update.py`](../ft8_cty_update.py) | Update CTY.DAT safely from the maintained upstream mirror. |
 | [`ft8_import.py`](../ft8_import.py) | SDRangel FT8 importer: preserve raw log records and parsed metadata. |
-| [`ft8_mqtt.py`](../ft8_mqtt.py) | Prepare SDRangel FT8 reception statistics for MQTT/Home Assistant. |
+| [`ft8_mqtt.py`](../ft8_mqtt.py) | Prepare consolidated FT8 reception statistics for MQTT/Home Assistant. |
 | [`ft8_publish.py`](../ft8_publish.py) | Publish FT8 statistics to Home Assistant via MQTT Discovery. |
 | [`ft8_v2_aggregate.py`](../ft8_v2_aggregate.py) | Geographic reception aggregation for FT8 Analytics V2. |
 | [`ft8_v2_backup.py`](../ft8_v2_backup.py) | Create and verify a consistent SQLite V2 online backup. |
@@ -64,7 +64,7 @@ The linked source files are authoritative.
 | [`ft8_v2_import.py`](../ft8_v2_import.py) | Incremental FT8/FT4 raw telegram importer V2. |
 | [`ft8_v2_init.py`](../ft8_v2_init.py) | Initialize the FT8/FT4 V2 raw telegram database. |
 | [`ft8_v2_lock.py`](../ft8_v2_lock.py) | Exclusive publisher lock for FT8 Analytics V2. |
-| [`ft8_v2_migrate.py`](../ft8_v2_migrate.py) | Transactional SQLite migration from schema 2 to schema 3. |
+| [`ft8_v2_migrate.py`](../ft8_v2_migrate.py) | Transactional SQLite migrations for database schemas 2, 3 and 4. |
 | [`ft8_v2_mqtt.py`](../ft8_v2_mqtt.py) | Confirmed MQTT transport for FT8 Analytics V2. |
 | [`ft8_v2_process.py`](../ft8_v2_process.py) | Incremental, transactional FT8 V2 payload processing. |
 | [`ft8_v2_publish.py`](../ft8_v2_publish.py) | Consistent MQTT snapshots for FT8 Analytics V2. |
@@ -155,16 +155,18 @@ Build bounded MQTT payloads for FT8 DXCC period statistics.
 
 **Internal imports**
 
-[`ft8_config.py`](../ft8_config.py)
+[`ft8_config.py`](../ft8_config.py), [`ft8_country.py`](../ft8_country.py), [`ft8_v2_decode.py`](../ft8_v2_decode.py)
 
 | Kind | Definition | Description |
 |---|---|---|
-| Function | [`encode(value)`](../ft8_country_period_mqtt.py#L15) | - |
-| Function | [`periods(now=...)`](../ft8_country_period_mqtt.py#L21) | - |
-| Function | [`collect(db, start, end)`](../ft8_country_period_mqtt.py#L35) | - |
-| Function | [`split_payload(period, start, end, countries)`](../ft8_country_period_mqtt.py#L50) | Split without dropping countries or exceeding MQTT payload size. |
-| Nested function | [`split_payload.package(items, index)`](../ft8_country_period_mqtt.py#L55) | - |
-| Function | [`build_messages(now=...)`](../ft8_country_period_mqtt.py#L87) | - |
+| Function | [`country_database()`](../ft8_country_period_mqtt.py#L25) | Load the local CTY.DAT database once per process. |
+| Function | [`resolve_country(call)`](../ft8_country_period_mqtt.py#L31) | Resolve a plausible sender callsign to its CTY entity. |
+| Function | [`encode(value)`](../ft8_country_period_mqtt.py#L49) | - |
+| Function | [`periods(now=...)`](../ft8_country_period_mqtt.py#L55) | - |
+| Function | [`collect(db, start, end)`](../ft8_country_period_mqtt.py#L69) | Aggregate historical and native FT8 senders by CTY entity. |
+| Function | [`split_payload(period, start, end, countries)`](../ft8_country_period_mqtt.py#L124) | Split without dropping countries or exceeding MQTT payload size. |
+| Nested function | [`split_payload.package(items, index)`](../ft8_country_period_mqtt.py#L129) | - |
+| Function | [`build_messages(now=...)`](../ft8_country_period_mqtt.py#L161) | - |
 
 ### `ft8_country_periods.py`
 
@@ -246,13 +248,18 @@ SDRangel FT8 importer: preserve raw log records and parsed metadata.
 
 ### `ft8_mqtt.py`
 
-Prepare SDRangel FT8 reception statistics for MQTT/Home Assistant.
+Prepare consolidated FT8 reception statistics for MQTT/Home Assistant.
 
 [View source](../ft8_mqtt.py)
 
+**Internal imports**
+
+[`ft8_config.py`](../ft8_config.py), [`ft8_v2_decode.py`](../ft8_v2_decode.py)
+
 | Kind | Definition | Description |
 |---|---|---|
-| Function | [`collect_stats()`](../ft8_mqtt.py#L12) | - |
+| Function | [`collect_stats(now=...)`](../ft8_mqtt.py#L20) | Collect accepted historical and native FT8 receptions in UTC. |
+| Nested function | [`collect_stats.utc_text(value)`](../ft8_mqtt.py#L40) | - |
 
 ### `ft8_publish.py`
 
@@ -289,7 +296,7 @@ Geographic reception aggregation for FT8 Analytics V2.
 | Function | [`bearing_distribution(records)`](../ft8_v2_aggregate.py#L110) | - |
 | Function | [`selftest_distributions()`](../ft8_v2_aggregate.py#L153) | - |
 | Function | [`aggregate(con, period, now=...)`](../ft8_v2_aggregate.py#L198) | - |
-| Function | [`main()`](../ft8_v2_aggregate.py#L372) | - |
+| Function | [`main()`](../ft8_v2_aggregate.py#L382) | - |
 
 ### `ft8_v2_backup.py`
 
@@ -487,13 +494,14 @@ Exclusive publisher lock for FT8 Analytics V2.
 
 ### `ft8_v2_migrate.py`
 
-Transactional SQLite migration from schema 2 to schema 3.
+Transactional SQLite migrations for database schemas 2, 3 and 4.
 
 [View source](../ft8_v2_migrate.py)
 
 | Kind | Definition | Description |
 |---|---|---|
 | Function | [`migrate_v2_to_v3(con)`](../ft8_v2_migrate.py#L7) | - |
+| Function | [`migrate_v3_to_v4(con)`](../ft8_v2_migrate.py#L134) | Upgrade schema 3 while preserving native telegrams and IDs. |
 
 ### `ft8_v2_mqtt.py`
 
@@ -593,7 +601,7 @@ Reception and decoder quality statistics for FT8 V2.
 |---|---|---|
 | Function | [`percentage(value, total)`](../ft8_v2_quality.py#L16) | - |
 | Function | [`collect_quality(con)`](../ft8_v2_quality.py#L20) | - |
-| Function | [`main()`](../ft8_v2_quality.py#L175) | - |
+| Function | [`main()`](../ft8_v2_quality.py#L176) | - |
 
 ### `ft8_v2_quality_publish.py`
 

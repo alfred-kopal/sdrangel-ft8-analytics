@@ -81,7 +81,7 @@ flowchart TD
     RX2[Physical SDR receiver 2] --> SDR
     SDR --> LOG[Structured FT8/FT4 JSONL logs]
     LOG --> IMP[Incremental importer]
-    IMP --> DB[(SQLite schema 3)]
+    IMP --> DB[(SQLite schema 4)]
     DB --> DEC[Payload decoding]
     DEC --> DB
     DB --> GEO[Geographic aggregation]
@@ -154,10 +154,10 @@ plugins. A summary and links to both complete plugin
 inventories are available in the
 [Build Manager documentation](tools/sdrangel-build/README.md).
 
-The SDRangel application has been deployed on the Kubuntu
-reference workstation. Migration and end-to-end validation of
-the analytics services, MQTT publication and Home Assistant
-integration remain in progress.
+The SDRangel application and analytics services have been
+successfully migrated to the Kubuntu reference workstation.
+End-to-end reception, database processing, MQTT publication
+and Home Assistant integration were validated on 23 December 2026.
 
 ### Original openSUSE reference environment
 
@@ -197,9 +197,9 @@ The Python analytics components do not require external Python packages. Compati
 2. Install the required software dependencies.
 3. Build or install a compatible SDRangel version. For the Kubuntu reference build, prepare the external libraries using the [Dependency Manager](tools/sdrangel-build/dependencies/README.md), then follow the [Build Manager](tools/sdrangel-build/README.md) instructions. See the [patch documentation](patches/sdrangel-8.3.0/README.md) for the application modifications.
 4. Configure the local analytics installation.
-5. Initialize a new V2 database or migrate an existing schema-2 database.
+5. Initialize a schema-4 database or migrate an existing V2 database.
 6. Configure physical receivers and antennas.
-7. Adapt and enable the required processing, backup and publication services in `systemd/`.
+7. Configure the unified processing pipeline, MQTT scheduler and optional backup timer in `systemd/`.
 8. Install the dashboard browser libraries using `web/v2/install_vendor.py` and adapt the deployment to the target environment.
 
 Configuration examples:
@@ -211,11 +211,69 @@ Installation-specific settings belong in `config.local.toml`. Hardware example s
 
 ### Existing installations
 
-Existing V2 schema-2 databases must be migrated to schema 3 using `ft8_v2_migrate.py` before starting the updated services.
+Existing V2 databases must be migrated to schema 4 before starting
+the updated services. The migration module `ft8_v2_migrate.py`
+provides transactional migrations from schema 2 to schema 3
+and from schema 3 to schema 4.
 
 Stop acquisition, prevent scheduled V2 import, processing, publishing and backup jobs from running, and complete pending imports in a controlled manner. Create and verify a database backup before migration. Preserve the previous software, configuration and raw log files.
 
-The migration preserves historical telegrams and their existing hardware assignments. Do not overwrite a schema-3 database with an old schema-2 backup without preserving all newly received data and raw log files.
+The migration preserves existing native telegrams and their hardware
+assignments. Never restore an older database without preserving all
+subsequently received data and raw log files.
+
+### Unified V1/V2 database
+
+Database schema 4 supports both historical text telegrams and
+native binary telegrams in the same `raw_telegrams` table.
+
+| Record schema | Original data |
+|---|---|
+| 1 | Original V1 text bytes in `raw_text` |
+| 2 | Native binary telegram with historical hardware mapping |
+| 3 | Native binary telegram with recorded hardware identity |
+
+The database schema version is independent of the record schema
+version. Native SDRangel JSONL logging remains at schema 3.
+
+Historical records use the `legacy-v1` decoder identifier.
+Unavailable raw bits and CRC values remain NULL rather than
+being reconstructed or fabricated.
+
+Historical hardware assignments require independent confirmation.
+Native decoder and CRC quality statistics exclude legacy records.
+
+The reference consolidation imported V1 records preceding the
+V2 reception period and filled reception slots absent from V2.
+Existing native reception periods took precedence.
+
+The consolidation was performed as a controlled reference migration;
+it is not an automatic conversion of arbitrary V1 databases.
+
+The V1 database was retired from production after successful
+validation. Its verified archival backup was retained.
+
+### Automated operation
+
+The recommended systemd configuration consists of:
+
+- `ft8-v2-pipeline.timer`: incremental processing every minute.
+- `ft8-v2-pipeline.service`: sequential import and payload decoding.
+- `20-mqtt.conf`: consolidated reception statistics.
+- `30-dxcc.conf`: consolidated DXCC statistics.
+- `ft8-v2-publish.service`: independent V2 MQTT snapshot scheduler.
+- `ft8-v2-backup.timer`: weekly verified database backup.
+
+Install the pipeline service together with its drop-in directory.
+Do not enable the legacy V1 importer or the separate V2 import
+and processing timers alongside the unified pipeline.
+
+V1-compatible MQTT topics and Home Assistant entity identifiers
+remain unchanged. Both dashboard generations use the consolidated
+database.
+
+The reference backup policy retains two verified weekly backups.
+Integrity and SHA256 verification are enabled.
 
 ## Validation
 
@@ -275,6 +333,33 @@ SDRplay RSP1B receivers.
 - Satellite Tracker and Map availability.
 - Separate local Web API and MCP server ports.
 - Successful loading of the GUI plugin inventory.
+
+### Schema-4 consolidation validation
+
+Reference migration completed on 23 December 2026.
+
+| Verification | Result |
+|---|---:|
+| Historical V1 records imported | 578,050 |
+| Reception-gap records included | 2,872 |
+| Original native V2 records retained | 655,234 |
+| Additional native records imported before deployment | 10,212 |
+| Consolidated raw records at deployment | 1,243,496 |
+| Accepted and processed records | 1,067,984 |
+| Duplicate records retained | 175,512 |
+| Pending decoding at deployment | 0 |
+| Foreign key and SQLite integrity checks | Passed |
+| Repeated import and decoding tests | Passed |
+| Production WAL and concurrent access | Passed |
+| Automated MQTT and DXCC publication | Passed |
+| Operation without the V1 database | Passed |
+
+All five geographic observation periods were validated
+against independent SQL queries. Both 40 m and 160 m
+reception groups were verified.
+
+The weekly backup timer was installed and scheduled.
+Its first scheduled execution remains to be verified.
 
 ### Validation limits
 

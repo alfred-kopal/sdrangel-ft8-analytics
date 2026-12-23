@@ -236,8 +236,18 @@ def aggregate(con, period, now=None):
         JOIN antennas AS a
             ON a.antenna_id = r.antenna_id
 
-        WHERE d.decoder_version = ?
-          AND r.crc_valid = 1
+        WHERE (
+              (
+                  r.schema_version >= 2
+                  AND d.decoder_version = ?
+                  AND r.crc_valid = 1
+              )
+              OR
+              (
+                  r.schema_version = 1
+                  AND d.decoder_version = 'legacy-v1'
+              )
+          )
           AND r.disposition = 'accepted'
           AND r.receiver_id IS NOT NULL
           AND d.locator IS NOT NULL

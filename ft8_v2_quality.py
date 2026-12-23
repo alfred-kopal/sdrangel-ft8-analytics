@@ -10,7 +10,7 @@ from pathlib import Path
 from ft8_config import CONFIG, ROOT
 from ft8_v2_decode import DECODER_VERSION
 
-QUALITY_VERSION = "0.1.0"
+QUALITY_VERSION = "0.1.1"
 
 
 def percentage(value, total):
@@ -30,6 +30,7 @@ def collect_quality(con):
                COUNT(CASE WHEN disposition = 'accepted'
                                AND crc_valid = 1 THEN 1 END)
         FROM raw_telegrams
+        WHERE schema_version >= 2
     """).fetchone()
 
     total, accepted, duplicates, valid, invalid, unknown, eligible = raw

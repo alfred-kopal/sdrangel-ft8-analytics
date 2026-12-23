@@ -1,8 +1,8 @@
 [Unit]
-Description=Daily FT8/FT4 V2 Database Backup
+Description=Weekly FT8/FT4 V2 Database Backup
 
 [Timer]
-OnCalendar=*-*-* 03:00:00
+OnCalendar=Sun *-*-* 03:00:00
 Persistent=true
 AccuracySec=1min
 Unit=ft8-v2-backup.service

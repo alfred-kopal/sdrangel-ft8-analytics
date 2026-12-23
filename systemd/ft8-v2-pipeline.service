@@ -1,0 +1,19 @@
+[Unit]
+Description=SDRangel FT8 V2 incremental import and decoding
+ConditionPathExists=%h/Projekte/ft8-analyse/ft8_v2.sqlite
+ConditionPathExists=%h/Projekte/ft8-analyse/config.local.toml
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projekte/ft8-analyse
+
+ExecStart=/usr/bin/python3 -B %h/Projekte/ft8-analyse/ft8_v2_import.py
+ExecStart=/usr/bin/python3 -B %h/Projekte/ft8-analyse/ft8_v2_process.py
+
+TimeoutStartSec=5min
+Nice=5
+UMask=0077
+NoNewPrivileges=true
+
+StandardOutput=journal
+StandardError=journal

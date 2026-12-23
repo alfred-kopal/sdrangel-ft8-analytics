@@ -6,7 +6,41 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-DB = Path(__file__).with_name("ft8.sqlite")
+import re
+
+from collections import Counter
+from functools import lru_cache
+
+from ft8_config import CONFIG, ROOT
+from ft8_country import CountryDatabase
+from ft8_v2_decode import DECODER_VERSION
+
+
+DB = (
+    ROOT / Path(CONFIG["raw_logging"]["database"]).expanduser()
+).resolve()
+
+
+@lru_cache(maxsize=1)
+def country_database():
+    """Load the local CTY.DAT database once per process."""
+    return CountryDatabase()
+
+
+@lru_cache(maxsize=65536)
+def resolve_country(call):
+    """Resolve a plausible sender callsign to its CTY entity."""
+    if not call or not re.fullmatch(r"[A-Z0-9/]+", call):
+        return None
+
+    if not any(c.isdigit() for c in call):
+        return None
+
+    if not any(c.isalpha() for c in call):
+        return None
+
+    return country_database().lookup(call)
+
 MAX_PAYLOAD = 4096
 from ft8_config import TOPIC_BASE as MQTT_TOPIC_BASE
 TOPIC_BASE = f"{MQTT_TOPIC_BASE}/countries"
@@ -33,17 +67,57 @@ def periods(now=None):
 
 
 def collect(db, start, end):
+    """Aggregate historical and native FT8 senders by CTY entity."""
+    if db.execute("PRAGMA user_version").fetchone()[0] != 4:
+        raise RuntimeError("Expected database schema 4")
+
     rows = db.execute("""
-        SELECT country, SUM(rx_count), COUNT(DISTINCT callsign)
-        FROM ft8_country_daily
-        WHERE day_utc >= ? AND day_utc < ?
-        GROUP BY country
-        ORDER BY SUM(rx_count) DESC, country
-    """, (start.isoformat(), end.isoformat())).fetchall()
+        SELECT UPPER(TRIM(d.call2)), COUNT(*)
+        FROM raw_telegrams r
+        JOIN decoded_telegrams d
+          ON d.telegram_id = r.telegram_id
+        WHERE r.timestamp_utc >= ?
+          AND r.timestamp_utc < ?
+          AND r.mode = 'FT8'
+          AND r.disposition = 'accepted'
+          AND (
+              (
+                  r.schema_version = 1
+                  AND d.decoder_version = 'legacy-v1'
+              )
+              OR
+              (
+                  r.schema_version >= 2
+                  AND r.crc_valid = 1
+                  AND d.decoder_version = ?
+              )
+          )
+        GROUP BY UPPER(TRIM(d.call2))
+    """, (
+        start.isoformat() + "T00:00:00.000Z",
+        end.isoformat() + "T00:00:00.000Z",
+        DECODER_VERSION,
+    ))
+
+    receptions = Counter()
+    callsigns = Counter()
+
+    for call, count in rows:
+        country = resolve_country(call)
+        if country:
+            receptions[country] += count
+            callsigns[country] += 1
 
     return [
-        {"country": country, "rx": rx, "calls": calls}
-        for country, rx, calls in rows
+        {
+            "country": country,
+            "rx": count,
+            "calls": callsigns[country],
+        }
+        for country, count in sorted(
+            receptions.items(),
+            key=lambda item: (-item[1], item[0]),
+        )
     ]
 
 
