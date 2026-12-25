@@ -17,7 +17,7 @@ from ft8_v2_geo import (
     locator_distance_bounds,
 )
 
-AGGREGATE_VERSION = "0.2.0"
+AGGREGATE_VERSION = "0.2.1"
 
 PERIODS = {
     "1h": timedelta(hours=1),
@@ -210,7 +210,21 @@ def aggregate(con, period, now=None):
         else None
     )
 
-    query = """
+    # Use timestamp-first access for selective time windows.
+    if period in ("1h", "24h", "7d"):
+        source_sql = """
+            FROM raw_telegrams AS r INDEXED BY idx_raw_timestamp
+            CROSS JOIN decoded_telegrams AS d
+                ON r.telegram_id = d.telegram_id
+        """
+    else:
+        source_sql = """
+            FROM decoded_telegrams AS d
+            JOIN raw_telegrams AS r
+                ON r.telegram_id = d.telegram_id
+        """
+
+    query = f"""
         SELECT
             r.receiver_id,
             r.antenna_id,
@@ -228,10 +242,7 @@ def aggregate(con, period, now=None):
             MIN(r.timestamp_utc) AS first_seen,
             MAX(r.timestamp_utc) AS last_seen
 
-        FROM decoded_telegrams AS d
-
-        JOIN raw_telegrams AS r
-            ON r.telegram_id = d.telegram_id
+        {source_sql}
 
         JOIN antennas AS a
             ON a.antenna_id = r.antenna_id
